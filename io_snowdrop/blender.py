@@ -1,0 +1,132 @@
+"""Native Blender mesh, neutral bind-space rig, morph and material adapter."""
+import json
+from pathlib import Path
+import bpy
+from bpy.props import BoolProperty, CollectionProperty, IntProperty, StringProperty
+from bpy_extras.io_utils import ImportHelper
+from mathutils import Matrix, Vector
+from .mmb24 import decode, FormatError, require
+from .rig import rest_frames,names_for
+
+
+def material_for(mesh, model, root, mapping, created, images, warnings):
+    mat=bpy.data.materials.new(mesh.name); created.append(mat); mat.use_nodes=True
+    shader=next(n for n in mat.node_tree.nodes if n.type=='BSDF_PRINCIPLED')
+    shader.inputs['Roughness'].default_value=.5
+    # Only filename conventions evidenced by the original TOC; never infer packed channels.
+    explicit=mapping.get(model+':'+mesh.name,mapping.get(mesh.name,{}))
+    if explicit: roles=explicit
+    elif 'rayman_01' in model or 'her_rayman_01' in model:
+        base='rayman_clothes' if mesh.name=='msh_clothes' else ('raymanbody' if mesh.name=='msh_head' else None)
+        roles={'base_color':base+'_d.dds'} if base else {}
+    else: roles={}
+    for role,filename in roles.items():
+        if role not in ('base_color','normal','roughness','metallic'): continue
+        candidate=(root/filename).resolve()
+        if not candidate.is_relative_to(root.resolve()): raise FormatError('material path outside texture root')
+        matches=[candidate] if candidate.is_file() else [x for x in root.rglob(Path(filename).name) if x.is_file()]
+        if len(matches)!=1:
+            warnings.append(f'{mesh.name}: missing/ambiguous {filename}');continue
+        try: image=bpy.data.images.load(str(matches[0]),check_existing=False)
+        except RuntimeError as exc: warnings.append(str(exc));continue
+        images.append(image); image.colorspace_settings.name='sRGB' if role=='base_color' else 'Non-Color'
+        tree=mat.node_tree; tex=tree.nodes.new('ShaderNodeTexImage');tex.image=image;tex.label=role
+        uv=tree.nodes.new('ShaderNodeUVMap');uv.uv_map='UV0';tree.links.new(uv.outputs['UV'],tex.inputs['Vector'])
+        if role=='normal':
+            norm=tree.nodes.new('ShaderNodeNormalMap');norm.uv_map='UV0';tree.links.new(tex.outputs['Color'],norm.inputs['Color']);tree.links.new(norm.outputs['Normal'],shader.inputs['Normal'])
+        else:tree.links.new(tex.outputs['Color'],shader.inputs[{'base_color':'Base Color','roughness':'Roughness','metallic':'Metallic'}[role]])
+    return mat
+
+
+def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False):
+    decoded=[(Path(p),*decode(Path(p).read_bytes(),lod)) for p in paths]
+    require(bool(decoded),'no model selected'); bones=decoded[0][1]
+    require(all(b==bones for _,b,_,_ in decoded),'selected files have different skeletons; import separately')
+    all_meshes=[m for _,_,_,meshes in decoded for m in meshes]
+    frames,exact,default,binds=rest_frames(bones,all_meshes); names=names_for(bones)
+    root=Path(textures) if textures else decoded[0][0].parent
+    require(root.is_dir(),'texture root does not exist'); mapfile=root/'snowdrop_materials.json'
+    mapping=json.loads(mapfile.read_text(encoding='utf-8')) if mapfile.is_file() else {}
+    axis=Matrix.Identity(3) if raw_axes else Matrix(((1,0,0),(0,0,-1),(0,1,0)))
+    basis=axis.to_4x4(); mats=[basis@Matrix(x)@basis.inverted() for x in frames]
+    scene=context.scene; col=bpy.data.collections.new(decoded[0][0].stem);scene.collection.children.link(col)
+    objects=[]; mesh_data=[]; arms=[]; materials=[]; images=[]; warnings=[]
+    active=context.view_layer.objects.active; selected=list(context.selected_objects)
+    try:
+        arm=bpy.data.armatures.new(col.name+'_Rig');arms.append(arm);rig=bpy.data.objects.new(arm.name,arm);objects.append(rig);col.objects.link(rig);rig.show_in_front=True;arm.display_type='STICK'
+        for obj in selected: obj.select_set(False)
+        rig.select_set(True);context.view_layer.objects.active=rig;bpy.ops.object.mode_set(mode='EDIT')
+        children=[[] for b in bones]
+        for i,b in enumerate(bones):
+            if b.parent>=0:children[b.parent].append(i)
+        edits=[]
+        for i,m in enumerate(mats):
+            e=arm.edit_bones.new(names[i]);edits.append(e); require(e.name==names[i],'bone name collision')
+            d=[(mats[j].translation-m.translation).length for j in children[i]]
+            if bones[i].parent>=0:d.append((mats[bones[i].parent].translation-m.translation).length)
+            e.head=m.translation;e.tail=e.head+Vector((0,.05,0));e.matrix=m;e.length=max(.002,min((x for x in d if x>1e-6),default=.05))
+        for i,b in enumerate(bones):
+            if b.parent>=0:edits[i].parent=edits[b.parent]
+        bpy.ops.object.mode_set(mode='OBJECT')
+        for i,b in enumerate(bones):
+            bone=arm.bones[names[i]];bone['source_index']=i;bone['source_name']=b.name;bone['source_local_matrix']=list(b.matrix);bone['source_bind_global']=[v for row in exact[i] for v in row]
+            if i in binds:bone['source_inverse_bind']=[v for row in binds[i] for v in row]
+        rig['snowdrop_rig_mode']='Neutral bind-space rig; affine scale/shear retained as metadata, not Blender rest transforms'
+        for path,_,aux,meshes in decoded:
+            for m in meshes:
+                mesh=bpy.data.meshes.new(m.name);mesh_data.append(mesh);positions=[axis@Vector(v) for v in m.positions];mesh.from_pydata(positions,[],m.triangles);require(not mesh.validate(),'Blender changed source topology');mesh.update()
+                obj=bpy.data.objects.new(m.name,mesh);objects.append(obj);col.objects.link(obj);obj.parent=rig;obj['source_path']=str(path);obj['source_mesh']=m.name;obj['source_lod']=m.metadata['lod']
+                for i,uv in enumerate(m.uv_layers):
+                    layer=mesh.uv_layers.new(name=f'UV{i}');layer.data.foreach_set('uv',[v for loop in mesh.loops for v in uv[loop.vertex_index]])
+                for poly in mesh.polygons:poly.use_smooth=True
+                mesh.normals_split_custom_set_from_vertices([axis@Vector(v) for v in m.normals])
+                for i in range(4):
+                    a=mesh.attributes.new(f'source_tangent_{i}','FLOAT','POINT');a.data.foreach_set('value',[v[i] for v in m.tangents])
+                if m.colors:
+                    a=mesh.color_attributes.new(name='Color0',type='FLOAT_COLOR',domain='POINT');a.data.foreach_set('color',[v for c in m.colors for v in c])
+                groups={}
+                for vi,row in enumerate(m.weights):
+                    for bi,w in row:
+                        if bi not in groups:groups[bi]=obj.vertex_groups.new(name=names[bi])
+                        groups[bi].add([vi],w,'REPLACE')
+                if morphs and m.morphs:
+                    obj.shape_key_add(name='Basis',from_mix=False)
+                    for name,deltas in m.morphs.items():
+                        key=obj.shape_key_add(name=name,from_mix=False);key.data.foreach_set('co',[v for p,d in zip(positions,deltas) for v in p+axis@Vector(d)])
+                    obj['snowdrop_morph_mode']='Experimental direct half4 XYZ delta; corrective driver graph not reconstructed'
+                mod=obj.modifiers.new('Snowdrop skin','ARMATURE');mod.object=rig;mod.use_deform_preserve_volume=False
+                mesh.materials.append(material_for(m,path.stem,root,mapping,materials,images,warnings))
+        col['source_auxiliary_transforms_hex']=decoded[0][2].hex();col['source_material_warnings']=json.dumps(warnings)
+        context.view_layer.update(); return col,rig,warnings
+    except Exception:
+        if context.object and context.object.mode=='EDIT':bpy.ops.object.mode_set(mode='OBJECT')
+        for o in objects:bpy.data.objects.remove(o,do_unlink=True)
+        for m in mesh_data:bpy.data.meshes.remove(m)
+        for a in arms:bpy.data.armatures.remove(a)
+        for m in materials:bpy.data.materials.remove(m)
+        for i in images:
+            if not i.users:bpy.data.images.remove(i)
+        bpy.data.collections.remove(col);raise
+    finally:
+        for obj in context.selected_objects:obj.select_set(False)
+        for obj in selected:obj.select_set(True)
+        context.view_layer.objects.active=active
+
+
+class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
+    bl_idname='import_scene.snowdrop_character';bl_label='Import Snowdrop Character';bl_options={'REGISTER','UNDO'}
+    filename_ext='.mmb';filter_glob:StringProperty(default='*.mmb',options={'HIDDEN'})
+    files:CollectionProperty(type=bpy.types.OperatorFileListElement);directory:StringProperty(subtype='DIR_PATH')
+    lod:IntProperty(name='Physical LOD',default=0,min=0,max=7)
+    morphs:BoolProperty(name='Experimental morph targets',default=True)
+    raw_axes:BoolProperty(name='Keep source axes',default=False)
+    textures:StringProperty(name='Texture directory',subtype='DIR_PATH')
+    def execute(self,context):
+        paths=[Path(self.directory)/f.name for f in self.files] or [Path(self.filepath)]
+        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes)
+        except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
+        self.report({'WARNING'},f'Experimental bind-space rig and morphs; {len(warnings)} material warnings');return {'FINISHED'}
+
+def menu(self,context):self.layout.operator(IMPORT_SCENE_OT_snowdrop.bl_idname,text='Snowdrop Character (.mmb)')
+def register():bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop);bpy.types.TOPBAR_MT_file_import.append(menu)
+def unregister():bpy.types.TOPBAR_MT_file_import.remove(menu);bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop)

@@ -1,0 +1,145 @@
+"""Read observed Rayman MMB24 layouts. No Blender dependency."""
+from dataclasses import dataclass
+import math
+import struct
+
+class FormatError(ValueError): pass
+
+def require(ok, message):
+    if not ok: raise FormatError(message)
+
+class Reader:
+    def __init__(self, data): self.data=memoryview(data); self.pos=0
+    def span(self, offset, size):
+        require(0<=offset<=len(self.data) and 0<=size<=len(self.data)-offset, 'range outside file')
+        return self.data[offset:offset+size]
+    def take(self,n):
+        x=self.span(self.pos,n); self.pos+=n; return x
+    def read(self,fmt): return struct.unpack('<'+fmt,self.take(struct.calcsize('<'+fmt)))
+    def one(self,fmt): return self.read(fmt)[0]
+    def name(self): return bytes(self.take(self.one('H'))).decode('utf-8')
+
+@dataclass
+class Bone:
+    name: str
+    matrix: tuple
+    parent: int
+    auxiliary_index: int
+
+@dataclass
+class Mesh:
+    name: str
+    positions: list
+    triangles: list
+    normals: list
+    tangents: list
+    uv_layers: list
+    colors: list
+    weights: list
+    palette: tuple
+    morphs: dict
+    metadata: dict
+
+FORMATS={7:'4e',11:'4h',14:'4B',15:'4B',19:'2h',61:'4b'}
+
+def attributes(descriptors):
+    attrs={}; widths=[0,0]
+    for fmt,semantic,flags in descriptors:
+        stream=flags>>7; key=semantic,flags&127
+        require(fmt in FORMATS and key not in attrs,'unknown or duplicate descriptor')
+        st=struct.Struct('<'+FORMATS[fmt]); attrs[key]=(fmt,stream,widths[stream],st); widths[stream]+=st.size
+    return attrs,tuple(widths)
+
+def headers(data):
+    r=Reader(data); require(bytes(r.take(4))==b'MMB\x18','expected MMB24')
+    extent,opaque,n=r.read('3I'); require(16<=extent<=len(data) and n<=65535,'invalid header')
+    bones=[]
+    for i in range(n):
+        name=r.name(); matrix=r.read('16f'); parent,aux=r.read('hH')
+        require(-1<=parent<i and all(map(math.isfinite,matrix)),'invalid skeleton')
+        bones.append(Bone(name,matrix,parent,aux))
+    count=r.one('I'); auxiliary=bytes(r.take(count*48))
+    require(sorted(b.auxiliary_index for b in bones if b.auxiliary_index!=65535)==list(range(count)),'invalid auxiliary mapping')
+    hs=[]; spans=[]; count=r.one('I'); require(0<count<=4096,'invalid mesh count')
+    for _ in range(count):
+        name=r.name(); bounds=r.read('12f'); flag=r.one('B'); require(flag in (0,4),'unsupported mesh flag')
+        desc=tuple(r.read('HBB') for _ in range(r.one('H'))); desc2=tuple(r.read('HBB') for _ in range(r.one('H')))
+        palette=tuple((r.read('16f'),r.one('H')) for _ in range(r.one('H')))
+        require(all(i<n and all(map(math.isfinite,m)) for m,i in palette),'invalid palette')
+        word=r.one('I'); gpu=bool(desc2)
+        if gpu:
+            extra=r.read('IB'); lod_count=r.one('B'); lodmap=r.one('I')
+            require(word>>24==1 and extra[1]==0 and extra[0]>>24==6,'unsupported GPU header')
+        elif flag==0:
+            lod_count=r.one('I'); lodmap=r.one('B')
+        else: lod_count,lodmap=r.read('BI')
+        require(1<=lod_count<=8,'invalid LOD count')
+        lods=[]
+        for j in range(lod_count):
+            p=r.read('9I'); q=r.read('6I') if gpu else (r.read('7I') if flag==4 and word>>16==2 else None)
+            lods.append((p,q))
+        k=r.one('B'); require(1<=k<=8,'invalid float count'); af=r.read(f'{k}f'); opt=r.one('B'); require(opt in (0,1),'invalid optional flag'); optval=r.one('I') if opt else None
+        post=r.one('I'); k=r.one('B'); require(1<=k<=8,'invalid UV count'); scales=r.read(f'{k}f')
+        strides=r.read('HH'); mode=r.one('I'); require(mode==0,'unsupported index format')
+        totals=r.read('4I'); require(totals[:3]==tuple(sum(p[i] for p,q in lods) for i in (0,1,7)),'LOD totals disagree')
+        require(totals[3]<=128,'invalid morph count'); names=tuple(r.name() for _ in range(totals[3])); tail=r.read('6f')
+        require(len(set(names))==len(names) and all(map(math.isfinite,bounds+af+scales+tail)) and min(scales)>0,'invalid mesh metadata')
+        attrs,widths=attributes(desc); source,sw=attributes(desc2) if gpu else (attrs,widths)
+        require(widths==strides,'primary descriptor stride mismatch')
+        if gpu:
+            require(sw[1]==0 and set(source).issuperset({(0,0),(2,0),(3,0),(4,0),(5,0)}),'unsupported GPU layout')
+            require({c for sem,c in source if sem==9}==set(range(len(names))),'morph names/attributes disagree')
+        else: require(not names,'unexpected inline morph table')
+        required={(0,0):11,(2,0):14,(3,0):15,(4,0):61,(5,0):61}
+        optional={(2,1):14,(3,1):15}
+        optional.update({(9,i):7 for i in range(len(names))})
+        if not gpu: optional.update({(7,i):19 for i in range(len(scales))}); optional[(8,0)]=14
+        require(all(key in source and source[key][0]==fmt for key,fmt in required.items()) and all(key in required or optional.get(key)==a[0] for key,a in source.items()),'unsupported source semantics')
+        require(((2,1) in source)==((3,1) in source),'unpaired weights')
+        require(all((7,i) in attrs and attrs[7,i][0]==19 for i in range(len(scales))),'missing UV descriptor')
+        if gpu: require(all(attrs[7,i][1]==1 for i in range(len(scales))) and ((8,0) not in attrs or attrs[8,0][:2]==(14,1)),'unsupported GPU primary attributes')
+        for p,q in lods:
+            nv,ni,_,s0,s1,si,start,size,_=p; require(0<nv<=65536 and ni>0 and ni%3==0,'invalid counts')
+            r.span(start,size); spans.append((start,start+size))
+            if gpu:
+                require(0<=s1-s0<=16 and si-s1==nv*strides[1] and size>=si-s0+ni*2,'GPU primary layout mismatch')
+                require(q[2]==nv*16 and q[5]==nv*sw[0],'GPU secondary layout mismatch')
+                for a,z in ((q[1],q[2]),(q[4],q[5])): r.span(a,z); spans.append((a,a+z))
+            else:
+                require(s1-s0>=nv*strides[0] and si-s1>=nv*strides[1] and size>=si-s0+ni*2,'primary layout mismatch')
+                if q: r.span(q[-2],q[-1]); spans.append((q[-2],q[-2]+q[-1]))
+        hs.append(dict(name=name,bounds=bounds,palette=palette,attrs=attrs,source=source,strides=strides,source_stride=sw[0],scales=scales,lods=lods,names=names,gpu=gpu,lodmap=lodmap,word=word,optional=optval,post=post))
+    end=r.pos; spans.sort(); require(all(a>=end and (i==0 or a>=spans[i-1][1]) for i,(a,b) in enumerate(spans)),'overlapping geometry ranges')
+    return bones,auxiliary,hs
+
+def decode(data,lod=0):
+    bones,aux,hs=headers(data); require(0<=lod<max(len(h['lods']) for h in hs),'LOD unavailable'); out=[]
+    for h in hs:
+        # Some models have fewer physical LODs in one section. Clamp only to a valid physical record.
+        j=min(lod,len(h['lods'])-1); require(j>=0,'negative LOD'); p,q=h['lods'][j]
+        n,ni,_,s0,s1,si,start,size,_=p; attrs=h['attrs']; source=h['source']; gpu=h['gpu']; strides=h['strides']; palette=h['palette']
+        def get(key,i,secondary=False):
+            _,s,o,st=(source if secondary else attrs)[key]
+            if gpu and secondary: return st.unpack_from(data,q[4]+i*h['source_stride']+o)
+            base=start+(s1-s0 if s else 0); return st.unpack_from(data,base+i*strides[s]+o)
+        pos=[]; norms=[]; tang=[]; weights=[]; colors=[]; uv=[[] for _ in h['scales']]; morph={name:[] for name in h['names']}
+        for i in range(n):
+            x,y,z,w=get((0,0),i,True); pos.append((x*w/32768,y*w/32768,z*w/32768))
+            norms.append(tuple(max(-1,v/127) for v in get((4,0),i,True)[:3])); tang.append(tuple(max(-1,v/127) for v in get((5,0),i,True)))
+            for c,scale in enumerate(h['scales']):
+                raw=get((7,c),i); uv[c].append(tuple(v/scale for v in raw))
+                if gpu and c==0: require(raw==struct.unpack_from('<2h',data,q[1]+16*i),'GPU UV correspondence mismatch')
+            if (8,0) in attrs: colors.append(tuple(v/255 for v in get((8,0),i)))
+            ws=get((2,0),i,True); ids=get((3,0),i,True)
+            if (2,1) in source: ws+=get((2,1),i,True); ids+=get((3,1),i,True)
+            require(sum(ws)==255 and all(k<len(palette) for v,k in zip(ws,ids) if v),'invalid skin weights')
+            merged={}
+            for v,k in zip(ws,ids):
+                if v: b=palette[k][1]; merged[b]=merged.get(b,0)+v
+            weights.append(tuple((b,v/255) for b,v in sorted(merged.items())))
+            for c,name in enumerate(h['names']):
+                delta=get((9,c),i,True); require(all(map(math.isfinite,delta)) and delta[3]==0,'unsupported morph data')
+                morph[name].append(delta[:3])
+        idx=struct.unpack_from(f'<{ni}H',data,start+si-s0); require(max(idx)<n,'triangle index out of range')
+        out.append(Mesh(h['name'],pos,list(zip(idx[::3],idx[1::3],idx[2::3])),norms,tang,uv,colors,weights,palette,morph,dict(lod=j,gpu=gpu,primary=p,secondary=q,bounds=h['bounds'],morph_interpretation='experimental direct half4 xyz delta')))
+    return bones,aux,out
