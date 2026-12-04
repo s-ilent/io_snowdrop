@@ -343,8 +343,10 @@ class Window(QMainWindow):
 
     def extracted(self,result):
         manifest,path=result;rows=manifest['files']
-        ok=sum(r['result']=='extracted' for r in rows);failed=sum(r['result']=='failed' for r in rows)
-        self.status.setText(f'{ok} extracted, {failed} failed'+(' — cancelled' if manifest['cancelled'] else ''))
+        ok=sum(r['result']=='extracted' for r in rows)
+        reused=sum(r['result']=='already present' for r in rows)
+        failed=sum(r['result']=='failed' for r in rows)
+        self.status.setText(f'{ok} extracted, {reused} already present (verified), {failed} failed'+(' — cancelled' if manifest['cancelled'] else ''))
         self.log.appendPlainText(str(path))
         if 'database_error' in manifest:
             self.log.appendPlainText(manifest['database_error'])
@@ -357,7 +359,12 @@ class Window(QMainWindow):
             for r in errors:self.log.appendPlainText(r['path']+': '+r['database'].get('diagnostic',''))
         for row in rows:
             if row['result']=='failed':self.log.appendPlainText(row['path']+': '+row['error'])
-        QMessageBox.information(self,'Extraction finished',self.status.text()+'\n\nManifest:\n'+str(path))
+        message=self.status.text()+'\n\nOutput folder:\n'+str(path.parent)+'\n\nManifest:\n'+str(path)
+        if failed:
+            message+='\n\n'+ '\n'.join(r['error'] for r in rows if r['result']=='failed')[:1200]
+            QMessageBox.warning(self,'Extraction completed with errors',message)
+        else:
+            QMessageBox.information(self,'Extraction finished',message)
 
     def open_output(self):
         if self.output.text().strip() and Path(self.output.text()).is_dir():

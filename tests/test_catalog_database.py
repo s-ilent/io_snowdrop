@@ -17,7 +17,11 @@ class CatalogDatabaseTests(unittest.TestCase):
             c.db=sqlite3.connect(':memory:');c.db.execute('CREATE TABLE files(path TEXT PRIMARY KEY, folded TEXT, ext TEXT, payload TEXT)')
             c.db.execute('INSERT INTO files VALUES(?,?,?,?)',(e.path,e.path,'.juice',pack_entry(e)))
             plan=c.plan([e.path]);chosen=[e.path]
+            # Existing loose files must also be eligible for database ingestion.
+            first,_=c.extract(plan,chosen,root/'out')
+            self.assertEqual(first['files'][0]['result'],'extracted')
             manifest,_=c.extract(plan,chosen,root/'out',database=True)
+            self.assertEqual(manifest['files'][0]['result'],'already present')
             self.assertEqual(manifest['files'][0]['database']['status'],'decoded')
             with ResourceDatabase(root/'out'/manifest['resource_database'],readonly=True) as db:
                 self.assertEqual(db.raw(e.path),raw)

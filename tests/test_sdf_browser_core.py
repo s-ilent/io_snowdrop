@@ -33,6 +33,6 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual((root/'out'/entries[1].path).read_bytes(),b'hair')
             self.assertEqual(sum(r['result']=='extracted' for r in manifest['files']),2)
             second,_=c.extract(plan,chosen,root/'out')
-            self.assertEqual(sum(r['result']=='failed' for r in second['files']),2)
+            self.assertEqual(sum(r['result']=='already present' for r in second['files']),2)
             self.assertEqual((root/'out'/entries[0].path).read_bytes(),b'model')
             c.close()

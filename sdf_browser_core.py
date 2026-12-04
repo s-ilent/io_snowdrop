@@ -313,12 +313,21 @@ class Catalog:
                 name=e.path
                 if suffix(name)=='.dds' and plan['texture_mode']=='png':name=str(PurePosixPath(name).with_suffix('.png'))
                 dst=safe_output(output,name);dst.parent.mkdir(parents=True,exist_ok=True)
-                if dst.exists():raise FileExistsError('output already exists: '+str(dst))
                 raw=self.read(e,plan['texture_mode'],plan['allow_bc1'])
                 if cancel():stopped=True;row['result']='cancelled';continue
-                with dst.open('xb') as f:
-                    created=True;f.write(raw)
-                row.update(result='extracted',output=name,bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest())
+                if dst.exists():
+                    # Compare against a fresh extraction, not just the name or size.
+                    with dst.open('rb') as f:
+                        same=all(f.read(min(1024*1024,len(raw)-i))==raw[i:i+1024*1024]
+                                 for i in range(0,len(raw),1024*1024)) and not f.read(1)
+                    if not same:
+                        raise FileExistsError('Existing file differs from requested export; kept unchanged. Choose another output folder: '+str(dst))
+                    result='already present'
+                else:
+                    with dst.open('xb') as f:
+                        created=True;f.write(raw)
+                    result='extracted'
+                row.update(result=result,output=name,bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest())
                 if database is not None:
                     kind={'top':'dds_top','full':'dds_full','png':'png_top'}[plan['texture_mode']] if suffix(e.path)=='.dds' else 'source'
                     try:

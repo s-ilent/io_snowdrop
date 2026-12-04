@@ -1,6 +1,6 @@
 # Unified resource database (v0.49)
 
-The Qt extractor creates or updates `snowdrop-resources.sqlite3` in the output directory when **Build resource database** is checked (default). Ordinary extracted files and the extraction manifest are still produced; unchecked preserves the previous workflow. One database is bound to the SHA-256 of the original TOC, so different game revisions cannot silently mix identities. Existing file/representation conflicts are never overwritten. An existing database can be extended by extracting a different resource selection into the same output directory; pre-existing ordinary extracted files are skipped as failures under the existing no-overwrite policy, not reingested.
+The Qt extractor creates or updates `snowdrop-resources.sqlite3` in the output directory when **Build resource database** is checked (default). Ordinary extracted files and the extraction manifest are still produced; unchecked preserves the previous workflow. One database is bound to the SHA-256 of the original TOC, so different game revisions cannot silently mix identities. Existing file/representation conflicts are never overwritten. An existing database can be extended by extracting a different resource selection into the same output directory; pre-existing ordinary extracted files are compared against fresh extraction bytes and reingested when identical; conflicts are never overwritten.
 
 ## Data contract
 
