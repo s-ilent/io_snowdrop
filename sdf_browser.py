@@ -88,14 +88,16 @@ class Window(QMainWindow):
         self.all_button=QPushButton('Check available');self.none_button=QPushButton('Uncheck all');self.extract_button=QPushButton('Extract checked files')
         self.all_button.clicked.connect(lambda:self.check_all(True));self.none_button.clicked.connect(lambda:self.check_all(False));self.extract_button.clicked.connect(self.extract)
         self.folder_button=QPushButton('Open output folder');self.folder_button.clicked.connect(self.open_output)
-        for w in (self.all_button,self.none_button,self.folder_button):buttons.addWidget(w)
+        self.database=QCheckBox('Build resource database');self.database.setChecked(True)
+        self.database.setToolTip('Keep source bytes, decoded records and dependency candidates in snowdrop-resources.sqlite3')
+        for w in (self.all_button,self.none_button,self.folder_button,self.database):buttons.addWidget(w)
         buttons.addStretch();buttons.addWidget(self.extract_button)
         self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.setMaximumBlockCount(1000);self.log.setMaximumHeight(110);layout.addWidget(self.log)
         status=QHBoxLayout();layout.addLayout(status);self.status=QLabel('Ready');self.progress=QProgressBar();self.progress.setValue(0)
         self.cancel_button=QPushButton('Cancel');self.cancel_button.clicked.connect(self.cancel_task)
         status.addWidget(self.status,1);status.addWidget(self.progress);status.addWidget(self.cancel_button)
         self.controls=[self.toc,self.root,self.output,self.open_button,self.query,self.kind,self.search_button,self.results,
-                       self.related,self.animations,self.bc1,self.mode,self.plan_button,self.plan_table,self.all_button,self.none_button,self.extract_button,*self.path_buttons]
+                       self.related,self.animations,self.bc1,self.mode,self.plan_button,self.plan_table,self.all_button,self.none_button,self.extract_button,self.database,*self.path_buttons]
         for w in (self.related,self.animations,self.bc1):w.toggled.connect(self.invalidate_plan)
         self.mode.currentIndexChanged.connect(self.invalidate_plan)
         self.root.textChanged.connect(self.invalidate_catalog);self.toc.textChanged.connect(self.invalidate_catalog)
@@ -215,13 +217,19 @@ class Window(QMainWindow):
         out=self.output.text().strip()
         if not out:return
         self.settings.setValue('output',out)
-        self.start(lambda p,c:self.catalog.extract(self.plan_data,chosen,out,progress=p,cancel=c),self.extracted)
+        database=self.database.isChecked()
+        self.start(lambda p,c:self.catalog.extract(self.plan_data,chosen,out,database=database,progress=p,cancel=c),self.extracted)
 
     def extracted(self,result):
         manifest,path=result;rows=manifest['files']
         ok=sum(r['result']=='extracted' for r in rows);failed=sum(r['result']=='failed' for r in rows)
         self.status.setText(f'{ok} extracted, {failed} failed'+(' — cancelled' if manifest['cancelled'] else ''))
         self.log.appendPlainText(str(path))
+        if 'resource_database' in manifest:
+            self.log.appendPlainText('Resource database: '+str(path.parent/manifest['resource_database']))
+            errors=[r for r in rows if r.get('database',{}).get('status') in ('database_error','decoder_error')]
+            self.status.setText(self.status.text()+f'; {len(errors)} database/decoder errors')
+            for r in errors:self.log.appendPlainText(r['path']+': '+r['database'].get('diagnostic',''))
         for row in rows:
             if row['result']=='failed':self.log.appendPlainText(row['path']+': '+row['error'])
         QMessageBox.information(self,'Extraction finished',self.status.text()+'\n\nManifest:\n'+str(path))

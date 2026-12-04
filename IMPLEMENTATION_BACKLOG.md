@@ -161,3 +161,7 @@ First usable character release requires all observed character mesh variants in 
 
 - PHY-01: 652/656 indexed resources extracted (529 unique), all PHYS envelopes decoded, 709 primary records, 530 tag-4 plane sets, 8,247 plane equations, 681 secondary groups, 1,211 Havok TAG0 blocks. All SDKV 20230200. DATA internals remain opaque; 179 primary records lack explicit planes. Need plane intersection validation, then Havok object layout investigation and collision conversion only after source semantics. 4 missing resources in archive parts 1000/1001. All 141 distinct Juice physics references resolve with explicit inventory casefold option (7 exact/134 unique); no automatic filesystem fallback. Three isolated tests pass, native gate pending. LODs deferred.
 - Original v0.43–0.48 source-ingestion sequence implemented as stacked candidates, not release acceptance. Next prioritize cumulative local validation, then source archive consolidation and remaining resource semantics. Keep main at accepted v0.42 until gates pass.
+
+## v0.49: unified selected-resource database
+
+Persistent shared SQLite store, decoder dispatch, content deduplication, resource identities and candidate edges, optional default-on Qt extraction integration and read-only Blender source record import. Four isolated tests and mixed-format corpus checks pass. Full regression, current MMB integration and native Qt/Blender gate pending. Next: persistent/full TOC-backed catalogue, database resource browser and direct native model/material conversion consumers. LODs deferred.

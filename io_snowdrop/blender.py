@@ -284,6 +284,7 @@ from .blender_dependencies import IMPORT_SCENE_OT_snowdrop_graph_source
 from .blender_juice import IMPORT_SCENE_OT_snowdrop_juice_source
 from .blender_animation_system import IMPORT_SCENE_OT_snowdrop_animation_system_source
 from .blender_mphys import IMPORT_SCENE_OT_snowdrop_physics_source
+from .blender_resource_database import IMPORT_SCENE_OT_snowdrop_database_record
 
 
 def menu(self,context):
@@ -294,6 +295,7 @@ def menu(self,context):
     self.layout.operator(IMPORT_SCENE_OT_snowdrop_juice_source.bl_idname,text='Snowdrop Juice Source (.juice)')
     self.layout.operator(IMPORT_SCENE_OT_snowdrop_animation_system_source.bl_idname,text='Snowdrop Animation System Source')
     self.layout.operator(IMPORT_SCENE_OT_snowdrop_physics_source.bl_idname,text='Snowdrop Physics Source (.mphys)')
+    self.layout.operator(IMPORT_SCENE_OT_snowdrop_database_record.bl_idname,text='Snowdrop Database Record (.sqlite3)')
 
 def register():
     bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop)
@@ -303,10 +305,12 @@ def register():
     bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop_juice_source)
     bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop_animation_system_source)
     bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop_physics_source)
+    bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop_database_record)
     bpy.types.TOPBAR_MT_file_import.append(menu)
 
 def unregister():
     bpy.types.TOPBAR_MT_file_import.remove(menu)
+    bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop_database_record)
     bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop_physics_source)
     bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop_animation_system_source)
     bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop_juice_source)

@@ -229,7 +229,17 @@ class Catalog:
         return {'selected':list(selected),'rows':list(rows.values()),'diagnostics':diagnostics,
                 'texture_mode':mode,'allow_bc1':bc1,'include_related':related,'include_animations':animations}
 
-    def extract(self, plan, chosen, output, *, progress=lambda *a:None, cancel=lambda:False):
+    def extract(self, plan, chosen, output, *, database=False, progress=lambda *a:None, cancel=lambda:False):
+        if not database:
+            return self._extract(plan,chosen,output,progress=progress,cancel=cancel)
+        from io_snowdrop.resource_database import ResourceDatabase
+        output=Path(output).resolve();output.mkdir(parents=True,exist_ok=True)
+        fingerprint='west-sha256:'+hashlib.sha256(self.toc.read_bytes()).hexdigest()
+        with ResourceDatabase(safe_output(output,'snowdrop-resources.sqlite3'),fingerprint) as db:
+            plan_id=db.record_plan(plan)
+            return self._extract(plan,chosen,output,database=db,plan_id=plan_id,progress=progress,cancel=cancel)
+
+    def _extract(self, plan, chosen, output, *, database=None, plan_id=None, progress=lambda *a:None, cancel=lambda:False):
         output=Path(output).resolve();output.mkdir(parents=True,exist_ok=True)
         chosen=set(chosen);rows=[];done=0;stopped=False
         self.parts.clear()
@@ -255,6 +265,14 @@ class Catalog:
                 with dst.open('xb') as f:
                     created=True;f.write(raw)
                 row.update(result='extracted',output=name,bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest())
+                if database is not None:
+                    kind={'top':'dds_top','full':'dds_full','png':'png_top'}[plan['texture_mode']] if suffix(e.path)=='.dds' else 'source'
+                    try:
+                        row['database']=database.put(e.path,raw,kind=kind,provenance={
+                            'plan':plan_id,'output':name,'archive_root':str(self.root),'parts':status['parts'],
+                            'texture_mode':plan['texture_mode'],'provisional_format':status.get('provisional_format',False)})
+                    except Exception as exc:
+                        row['database']={'status':'database_error','diagnostic':str(exc)}
             except Exception as exc:
                 if created:
                     try:dst.unlink()
@@ -263,6 +281,8 @@ class Catalog:
         manifest={'schema':'snowdrop.extraction/1','toc':str(self.toc),'archive_root':str(self.root),
                   'selected_models':plan['selected'],'texture_mode':plan['texture_mode'],
                   'diagnostics':plan['diagnostics'],'cancelled':stopped,'files':rows}
+        if database is not None:
+            manifest.update(resource_database=database.filename.name,database_dataset=database.dataset,database_plan=plan_id)
         dest=output/('snowdrop-extraction-'+uuid.uuid4().hex[:12]+'.json')
         with dest.open('x',encoding='utf-8') as f:json.dump(manifest,f,ensure_ascii=False,indent=2)
         return manifest,dest

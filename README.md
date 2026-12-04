@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.48.0 candidate (experimental)
+# Snowdrop Blender Tools — v0.49.0 (experimental)
 
 A source-driven character importer for the observed modern Snowdrop MMB22–24 formats, developed against Rayman Legend Untold. The addon imports extracted assets; no game assets are distributed.
 
@@ -44,3 +44,7 @@ Snowdrop Physics Source (.mphys) archives PHYS outer records and embedded Havok 
 ## Standalone SDF extractor
 
 Double-click `launch_extractor.cmd` on Windows (Python 3.10+; first launch installs Qt and the bundled Python decoder dependencies), or install `requirements-extractor.txt` and run `python sdf_browser.py`. Browse the TOC, search and select models, review related resources and missing parts, and extract to an ordinary directory. See [extractor workflow](docs/EXTRACTOR.md). Qt acceptance pending.
+
+## Unified resource database
+
+The Qt extractor builds `snowdrop-resources.sqlite3` by default, preserving native path identity, source bytes, typed decoder views, dependency candidates and extraction plans. Blender can inspect a resource via Snowdrop Database Record (.sqlite3). See [database workflow and contract](docs/RESOURCE_DATABASE.md). Native acceptance remains pending.
