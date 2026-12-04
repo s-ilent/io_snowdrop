@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.18.0 (experimental)
+# Snowdrop Blender Tools — v0.18.1 (experimental)
 
 Modern MMB24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
 
@@ -44,12 +44,20 @@ python -m pip install Pillow
 python snowdrop_dds.py /path/to/sdf.sdftoc extracted --include '*chr_rayman_01/textures/*.dds' --allow-bc1 --png --report texture_report.json
 ```
 
-Use `--inventory-only` to inspect the plans without archive data. Omit `--png` to retain the original compressed block data in a reconstructed DDS. BC1 is inferred for four textures; the flag explicitly enables those candidates. Legacy DXT1 headers do not retain an sRGB flag; set image color space by usage. BC4 and BC7 carry explicit DXGI IDs. No channel swizzles, packed-map interpretation, small mip chains, arrays or morph texture reconstruction. All twelve Rayman 01 actual highest mips have now decoded through Pillow at their declared dimensions. See [STF2 notes](research/stf2.md).
+Use `--inventory-only` to inspect the plans without archive data. Omit `--png` to retain the original compressed block data in a reconstructed DDS. BC1 is inferred for four textures; the flag explicitly enables those candidates. Legacy DXT1 headers do not retain an sRGB flag; set image color space by usage. BC4 and BC7 carry explicit DXGI IDs. No channel swizzles, packed-map interpretation, arrays or morph texture reconstruction. All twelve Rayman 01 actual highest mips have now decoded through Pillow at their declared dimensions. See [STF2 notes](research/stf2.md).
 
 ### Local character validation
 
 `blender -b --factory-startup --python-exit-code 1 --python tests/blender_character.py -- body.mmb hair.mmb [texture_dir]`
 
-For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 24 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
+For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 28 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
 
 For the detailed offline acceptance procedure, fixture hashes, numerical tolerances, and reporting requirements, see [Local Rayman acceptance](research/local_validation.md). The expanded character gate accepts `--report` and `--save-blend` after its positional arguments. No automated CI is used.
+
+### Full original mip chains
+
+With parts 318 and 370 available, omit --png and use --full-mips:
+
+`python snowdrop_dds.py sdf.sdftoc extracted_dds --include '*chr_rayman_01/textures/*.dds' --allow-bc1 --full-mips --report full_mips.json`
+
+All 12 Rayman textures and 138 mip levels decoded locally. The original compressed blocks are preserved. See [full-mip notes](research/full_mips.md). For the current Blender preview, PNG remains the most portable option.

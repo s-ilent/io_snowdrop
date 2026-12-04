@@ -1,7 +1,7 @@
 """Extract a validated highest-resolution DDS mip from observed WEST v43/STF2 textures.
 
-STF2 stores smaller mips first and a separate metadata tail. We deliberately do
-not reconstruct that tail or assume the ordering inside the packed small mips.
+STF2 stores smaller mips first and a separate metadata tail. The optional
+full-mip reader reconstructs the observed packed mip layout; the tail is not pixels.
 Legacy BC1-format candidates require explicit opt-in. No image channel swizzle.
 """
 from dataclasses import dataclass
@@ -75,7 +75,8 @@ def extract(e, p, root, zstd):
 
 def main():
     from dataclasses import asdict
-    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('toc',type=Path);ap.add_argument('out',type=Path);ap.add_argument('--archives',type=Path);ap.add_argument('--include',action='append',required=True);ap.add_argument('--report',type=Path,required=True);ap.add_argument('--allow-bc1',action='store_true');ap.add_argument('--inventory-only',action='store_true');ap.add_argument('--png',action='store_true');a=ap.parse_args()
+    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('toc',type=Path);ap.add_argument('out',type=Path);ap.add_argument('--archives',type=Path);ap.add_argument('--include',action='append',required=True);ap.add_argument('--report',type=Path,required=True);ap.add_argument('--allow-bc1',action='store_true');ap.add_argument('--inventory-only',action='store_true');ap.add_argument('--png',action='store_true');ap.add_argument('--full-mips',action='store_true',help='preserve original mip chain in DDS');a=ap.parse_args()
+    if a.full_mips and a.png: ap.error('--full-mips requires DDS output, not PNG')
     hdr,t=read_table(a.toc);records=header_records(a.toc,hdr); z=None if a.inventory_only else Zstd();report=[]
     for e in entries(t):
         if not e.path.lower().endswith('.dds') or not any(fnmatch.fnmatchcase(e.path.lower(),x.lower()) for x in a.include):continue
@@ -83,7 +84,11 @@ def main():
         try:
             p=plan(e,records,a.allow_bc1);row.update(asdict(p),part=e.chunks[p.chunk_index].part,status='planned')
             if not a.inventory_only:
-                raw=extract(e,p,a.archives or a.toc.parent,z);dst=safe_output(a.out,e.path)
+                if a.full_mips:
+                    from stf_mips import extract_full
+                    raw=extract_full(e,p,a.archives or a.toc.parent,z)
+                else: raw=extract(e,p,a.archives or a.toc.parent,z)
+                dst=safe_output(a.out,e.path)
                 if a.png: raw=png(raw);dst=dst.with_suffix('.png')
                 dst.parent.mkdir(parents=True,exist_ok=True)
                 with dst.open('xb') as f:f.write(raw)
