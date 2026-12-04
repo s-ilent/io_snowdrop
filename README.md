@@ -1,10 +1,10 @@
-# Snowdrop Blender Tools — v0.26.0 (experimental)
+# Snowdrop Blender Tools — v0.27.0 (experimental)
 
 Modern MMB22–24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
 
 ## Install
 
-Zip the `io_snowdrop/` folder (with the folder itself at the archive root). Install from Disk in Blender 4.5+ Preferences → Add-ons. Enable Snowdrop Blender Tools. File → Import → Snowdrop Character (.mmb). Select matching body and hair in the same file browser selection to create a shared armature; exact duplicate sections across files are suppressed by default (disable Deduplicate identical sections to preserve both). models with differing skeletons must be imported separately. Select physical LOD 0 for highest detail. A section lacking the selected physical LOD uses its last physical LOD. Default orientation is Y-up to Z-up; source axes can be retained. Each source UV channel becomes one Blender UV layer with coordinates (U, 1-V), matching the top-down texture convention observed in Rayman. No duplicate UV layers or material-node flip. Visual parity is unverified.
+Zip the `io_snowdrop/` folder (with the folder itself at the archive root). Install from Disk in Blender 4.5+ Preferences → Add-ons. Enable Snowdrop Blender Tools. File → Import → Snowdrop Character (.mmb). Select matching body and hair in the same file browser selection to create a shared armature; exact duplicate sections across files are suppressed by default (disable Deduplicate identical sections to preserve both). models with differing skeletons must be imported separately. Select logical LOD 0 for highest detail. Logical mode (default) selects each section's physical record using the eight-entry packed map; an unmapped section is omitted and recorded in the collection selection report. An all-unmapped selection is rejected. Physical mode retains the previous physical-record selection and clamping for research. Default orientation is Y-up to Z-up; source axes can be retained. Each source UV channel becomes one Blender UV layer with coordinates (U, 1-V), matching the top-down texture convention observed in Rayman. No duplicate UV layers or material-node flip. Visual parity is unverified.
 
 The armature represents the neutral mesh bind space, using inverse-bind pivots and rigidized bases. Source affine bind matrices and local transforms remain available on bones. Non-palette bones use embedded skeleton transforms. Native Snowdrop default pose, scaled/sheared rest transforms, facial corrective drivers, animation and morph textures are not implemented. Shape keys use experimental direct half4.xyz deltas; disable them in the importer if desired.
 
@@ -50,7 +50,7 @@ Use `--inventory-only` to inspect the plans without archive data. Omit `--png` t
 
 `blender -b --factory-startup --python-exit-code 1 --python tests/blender_character.py -- body.mmb hair.mmb [texture_dir]`
 
-For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 65 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
+For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 71 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
 
 For the detailed offline acceptance procedure, fixture hashes, numerical tolerances, and reporting requirements, see [Local Rayman acceptance](research/local_validation.md). The expanded character gate accepts `--report` and `--save-blend` after its positional arguments. No automated CI is used.
 
@@ -89,3 +89,5 @@ MMB-04 supports the observed MMB22 skeleton layout: parent indices without per-b
 MMB-05 supports the observed MMB23 skeleton framing shared with MMB22. Squirrel's three mesh sections decode at all four physical LODs, including six-influence weights. All 36 complete corpus models now decode; secondary payloads and other documented format gaps remain open. See [validation](research/mmb05_version23.md).
 
 MMB-06 inventories and checks all observed vertex descriptor schemas, including GPU primary output declarations. All 36 corpus models and 141 model-LOD results remain unchanged. See [vertex schema audit](research/mmb06_vertex_schema.md). Unknown formats or unexpected semantic/channel/stream declarations are rejected with descriptor offsets rather than silently ignored. Uninterpreted secondary payloads remain on the backlog.
+
+MMB-07 implements logical LOD selection in the Blender importer and optional logical mode in the decoder (`decode(data, lod, lod_mode='logical', selection=report)`, where `report` is an empty list). Physical decoder mode remains the default for compatibility. All 288 model/logical-level combinations and 141 previous physical combinations were verified locally. Runtime distance thresholds and the precise engine policy for unmapped entries remain unresolved. See [LOD mapping research](research/mmb07_logical_lod.md).

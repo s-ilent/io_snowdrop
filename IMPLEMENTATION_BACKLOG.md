@@ -20,7 +20,8 @@ Status: DONE = implemented and evidenced within stated scope; OPEN = actionable;
 | MMB-04 | DONE | MMB22 skeleton framing | Spikyhand body decodes all four physical LODs and constructs bind frames; see research/mmb04_version22.md. |
 | MMB-05 | DONE | MMB23 pre-auxiliary skeleton framing | Squirrel decodes all three mesh sections at all four physical LODs, including six-influence weights, rigid eyes, and bind frames; see research/mmb05_version23.md. |
 | MMB-06 | DONE (observed corpus) | Inventory and enforce all 28 observed descriptor layouts across 186 meshes; previously unchecked GPU output declarations now validated. | All observed source attribute schemas accepted; detailed descriptor diagnostics. No actual unskinned, 32-bit-index, zero-UV or other vertex format samples. Further semantic interpretation remains MMB-10/12. See research/mmb06_vertex_schema.md. |
-| MMB-07 | PARTIAL | MMB-03 recovered packed map: eight nibbles, all map values either valid physical indices or 15 across 182 headers. Logical selection/15 sentinel meaning remains unimplemented; physical index clamped. | Interpret mapping, section availability and thresholds; implement correct selection. |
+| MMB-07 | DONE (selection) | Eight-entry logical mapping implemented and validated across all 186 mesh headers and 288 model/logical-level combinations. Blender defaults to logical mode; physical mode preserved. Unmapped sections explicitly reported. | Runtime policy and distance thresholds remain MMB-07b; see research/mmb07_logical_lod.md. |
+| MMB-07b | OPEN | Runtime LOD thresholds, exact engine behavior of nibble 15, and simultaneous all-LOD Blender import not implemented. | Identify threshold/visibility behavior from actual engine data; implement all-LOD import if required by release workflow. |
 | MMB-08 | OPEN | MMBP/RTLO/BNDS/BNDV blocks skipped | Parse framing, payload, meaning; account for all block bytes. |
 | MMB-09 | OPEN | Non-GPU seven-word secondary LOD record/payload range-checked but not decoded | Determine data layout and relation to primary streams. |
 | MMB-10 | PARTIAL | GPU 16-byte per-vertex secondary span: only UV0 first four bytes checked; remaining twelve ignored. GPU primary stream 0 declares 24 bytes per vertex but contains only 0 or 8 bytes total; schema now checked by MMB-06, strongly suggesting runtime output. | Interpret all meaningful fields, stream correspondence and runtime-only layout. |
@@ -39,6 +40,8 @@ Post-MMB-04 corpus: 35/36 decode all LODs; 34/36 construct bind frames. All 133 
 Post-MMB-05 corpus: 36/36 decode all physical LODs; 35/36 construct bind frames (Ride remains RIG-04). All 137 previously decoded model-LOD combinations are field-for-field unchanged. 186 mesh headers verified. This closes observed outright parser failures, not the remaining uninterpreted data or native Blender acceptance.
 
 Post-MMB-06 corpus: 36/36 decode all physical LODs; 35/36 construct bind frames; all 141 model-LOD outputs and previously decoded header fields identical to v0.25. 28 layouts (10 non-GPU, 18 GPU), 722 distinct physical mesh-LODs, 1,259,983 vertices, 1,836,960 triangles. 65 standalone tests. No new format IDs found. MMB-10/12 retain the unresolved data meanings.
+
+Post-MMB-07 corpus: 288/288 model/logical-level selections match their mapped physical records, including 24 unmapped section selections in seven models at logical level 7 (five entire models unmapped). All 141 physical model-LOD outputs unchanged. 71 standalone tests pass. 36/36 physical model decoding remains intact; RIG-04 unchanged. Logical selection complete; runtime semantics tracked separately as MMB-07b.
 
 Original first-failure inventory:
 - MMB-01: Rabbit 01 msh_eyes_lowPoly; Rat 01 msh_eyes_lowPoly; Skeleton 01 msh_guitare; Skeleton 02 msh_armRight_lowpoly; Teensie King msh_kingDiamond; Princess msh_princessDiamond; Queen msh_queenDiamond1; Ride msh_prisonerClothes.
@@ -112,7 +115,7 @@ Other indexed resource categories have no complete supplied sample and are not s
 
 ## Release gates and execution order
 
-1. MMB-01/02/03/04/05/06/13 completed for observed corpus; next MMB-07. Record actual attributes and downstream failures.
+1. MMB-01/02/03/04/05/06/13 completed for observed corpus; MMB-07 selection completed; next MMB-08. Record actual attributes and downstream failures.
 2. Account for ignored MMB fields (07–12), auxiliary transforms (RIG-01/02) and inline morph interpretation (MORPH-01). In parallel decode available BV2/Juice, then native associations.
 3. Material shader resources and texture-backed morphs as available. Validate actual textured import. Do not invent source data.
 4. Animation reader and Actions; other character resource links.

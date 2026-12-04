@@ -62,6 +62,25 @@ def validate_schema(attrs, required, optional, label, offset):
             raise FormatError(f'{label} at 0x{offset:x}: missing descriptor: semantic {key[0]}, channel {key[1]}')
 
 
+def logical_lod_map(packed, count):
+    """Eight low-to-high nibbles; 15 means no physical record is mapped."""
+    require(1<=count<=8 and 0<=packed<=0xffffffff,'invalid LOD map header')
+    values=tuple((packed>>(4*i))&15 for i in range(8))
+    require(all(v<count or v==15 for v in values),'LOD map references nonexistent physical record')
+    return tuple(None if v==15 else v for v in values)
+
+
+def lod_plan(hs, lod, mode='physical'):
+    """Return one physical record index (or None) per section in header order."""
+    require(mode in ('physical','logical'),'invalid LOD mode')
+    require(isinstance(lod,int),'invalid LOD index')
+    if mode=='logical':
+        require(0<=lod<8,'logical LOD unavailable')
+        return [logical_lod_map(h['lodmap'],len(h['lods']))[lod] for h in hs]
+    require(0<=lod<max(len(h['lods']) for h in hs),'LOD unavailable')
+    return [min(lod,len(h['lods'])-1) for h in hs]
+
+
 def headers(data):
     r=Reader(data); magic=bytes(r.take(4)); require(magic in (b'MMB\x16',b'MMB\x17',b'MMB\x18'),'expected MMB22, MMB23 or MMB24'); version=magic[3]
     extent,opaque,n=r.read('3I'); require(16<=extent<=len(data) and n<=65535,'invalid header')
@@ -88,6 +107,7 @@ def headers(data):
             # This holds for both non-GPU flags, even when the map begins with zeros.
             lod_count,lodmap=r.read('BI')
         require(1<=lod_count<=8,'invalid LOD count')
+        logical_lod_map(lodmap,lod_count)
         lods=[]
         for j in range(lod_count):
             p=r.read('9I'); q=r.read('6I') if gpu else (r.read('7I') if flag==4 and word>>16==2 else None)
@@ -140,18 +160,19 @@ def headers(data):
     end=r.pos; spans.sort(); require(all(a>=end and (i==0 or a>=spans[i-1][1]) for i,(a,b) in enumerate(spans)),'overlapping geometry ranges')
     return bones,auxiliary,hs
 
-def decode(data,lod=0, *, source_name=None):
+def decode(data,lod=0, *, source_name=None, lod_mode='physical', selection=None):
+    """Decode a selected level; optionally collect section/record mapping, including omissions."""
     try:
-        return _decode(data,lod)
+        return _decode(data,lod,lod_mode,selection)
     except FormatError as exc:
         if source_name is None: raise
-        raise FormatError(f'{source_name}: physical LOD {lod}: {exc}') from exc
+        raise FormatError(f'{source_name}: {lod_mode} LOD {lod}: {exc}') from exc
 
-def _decode(data,lod):
-    bones,aux,hs=headers(data); require(0<=lod<max(len(h['lods']) for h in hs),'LOD unavailable'); out=[]
-    for h in hs:
-        # Some models have fewer physical LODs in one section. Clamp only to a valid physical record.
-        j=min(lod,len(h['lods'])-1); require(j>=0,'negative LOD'); p,q=h['lods'][j]
+def _decode(data,lod,lod_mode,selection):
+    bones,aux,hs=headers(data); plan=lod_plan(hs,lod,lod_mode); out=[]
+    for h,j in zip(hs,plan):
+        if j is None: continue  # Unmapped logical level, never clamp to another record.
+        p,q=h['lods'][j]
         n,ni,_,s0,s1,si,start,size,_=p; attrs=h['attrs']; source=h['source']; gpu=h['gpu']; strides=h['strides']; palette=h['palette']
         def get(key,i,secondary=False):
             _,s,o,st=(source if secondary else attrs)[key]
@@ -186,4 +207,7 @@ def _decode(data,lod):
                 morph[name].append(delta[:3])
         idx=struct.unpack_from(f'<{ni}H',data,start+si-s0); require(max(idx)<n,'triangle index out of range')
         out.append(Mesh(h['name'],pos,list(zip(idx[::3],idx[1::3],idx[2::3])),norms,tang,uv,colors,weights,palette,morph,dict(lod=j,gpu=gpu,primary=p,secondary=q,bounds=h['bounds'],morph_interpretation='experimental direct half4 xyz delta')))
+    if selection is not None:
+        selection.extend({'mesh':h['name'],'physical_lod':j,'packed_map':h['lodmap']}
+                         for h,j in zip(hs,plan))
     return bones,aux,out

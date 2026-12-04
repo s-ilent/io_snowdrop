@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 import bpy
-from bpy.props import BoolProperty, CollectionProperty, IntProperty, StringProperty
+from bpy.props import BoolProperty, CollectionProperty, IntProperty, StringProperty, EnumProperty
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Matrix, Vector
 from .mmb24 import decode, FormatError, require
@@ -49,10 +49,15 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
     return mat
 
 
-def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False):
-    decoded=[(Path(p),*decode(Path(p).read_bytes(),lod,source_name=str(p))) for p in paths]
+def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical'):
+    decoded=[]; lod_selection=[]
+    for p in paths:
+        p=Path(p); selection=[]
+        decoded.append((p,*decode(p.read_bytes(),lod,source_name=str(p),lod_mode=lod_mode,selection=selection)))
+        lod_selection.append({'path':str(p),'sections':selection})
     bones=shared_skeleton(decoded)
     all_meshes=[m for _,_,_,meshes in decoded for m in meshes]
+    require(bool(all_meshes),'No mesh sections mapped at the requested LOD')
     frames,exact,default,binds=rest_frames(bones,all_meshes); names=names_for(bones)
     root=Path(textures) if textures else decoded[0][0].parent
     require(root.is_dir(),'texture root does not exist'); mapfile=root/'snowdrop_materials.json'
@@ -127,6 +132,8 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                     obj.hide_set(not show_alternates);obj.hide_render=not show_alternates
         col['source_auxiliary_transforms_hex']=decoded[0][2].hex()
         col['source_auxiliary_tables']=json.dumps([{'path':str(p),'indices':[b.auxiliary_index for b in bs],'records_hex':aux.hex()} for p,bs,aux,_ in decoded])
+        col['source_lod_mode']=lod_mode;col['source_requested_lod']=lod
+        col['source_lod_selection']=json.dumps(lod_selection)
         col['source_material_warnings']=json.dumps(warnings)
         context.view_layer.update(); return col,rig,warnings
     except Exception:
@@ -148,7 +155,8 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     bl_idname='import_scene.snowdrop_character';bl_label='Import Snowdrop Character';bl_options={'REGISTER','UNDO'}
     filename_ext='.mmb';filter_glob:StringProperty(default='*.mmb',options={'HIDDEN'})
     files:CollectionProperty(type=bpy.types.OperatorFileListElement);directory:StringProperty(subtype='DIR_PATH')
-    lod:IntProperty(name='Physical LOD',default=0,min=0,max=7)
+    lod_mode:EnumProperty(name='LOD selection',items=[('logical','Logical','Use each mesh packed logical LOD map'),('physical','Physical','Select a physical record, clamping shorter sections')],default='logical')
+    lod:IntProperty(name='LOD',default=0,min=0,max=7)
     morphs:BoolProperty(name='Experimental morph targets',default=True)
     deduplicate:BoolProperty(name='Deduplicate identical sections',default=True)
     show_alternates:BoolProperty(name='Show helicopter alternatives',default=False)
@@ -157,7 +165,7 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     textures:StringProperty(name='Texture directory',subtype='DIR_PATH')
     def execute(self,context):
         paths=[Path(self.directory)/f.name for f in self.files] or [Path(self.filepath)]
-        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures)
+        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode)
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         for obj in context.selected_objects: obj.select_set(False)
         rig.select_set(True);context.view_layer.objects.active=rig
