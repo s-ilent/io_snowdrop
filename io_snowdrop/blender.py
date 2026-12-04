@@ -130,6 +130,8 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                 target=basis@Matrix(expected.tolist())@basis.inverted()
                 require(max(abs(actual[i][j]-target[i][j]) for i in range(4) for j in range(4))<1e-4,'affine pose validation failed: '+n.name)
             rig['snowdrop_rig_mode']='Experimental source-pose controls and per-bind deform chains'
+            rig['source_control_count']=len(bones);rig['source_raw_axes']=raw_axes
+            for name in names:arm.bones[name]['source_control']=True
         for section in sections:
                 path,m=section.path,section.mesh
                 mesh=bpy.data.meshes.new(m.name);mesh_data.append(mesh);positions=[axis@Vector(v) for v in m.positions];mesh.from_pydata(positions,[],m.triangles);require(not mesh.validate(),'Blender changed source topology');mesh.update()
@@ -206,6 +208,19 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
         rig.select_set(True);context.view_layer.objects.active=rig
         self.report({'WARNING'},f'Experimental {self.rig_mode} rig and morphs; {len(warnings)} material warnings');return {'FINISHED'}
 
-def menu(self,context):self.layout.operator(IMPORT_SCENE_OT_snowdrop.bl_idname,text='Snowdrop Character (.mmb)')
-def register():bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop);bpy.types.TOPBAR_MT_file_import.append(menu)
-def unregister():bpy.types.TOPBAR_MT_file_import.remove(menu);bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop)
+from .blender_action import IMPORT_SCENE_OT_snowdrop_action
+
+
+def menu(self,context):
+    self.layout.operator(IMPORT_SCENE_OT_snowdrop.bl_idname,text='Snowdrop Character (.mmb)')
+    self.layout.operator(IMPORT_SCENE_OT_snowdrop_action.bl_idname,text='Snowdrop Animation (.anim)')
+
+def register():
+    bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop)
+    bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop_action)
+    bpy.types.TOPBAR_MT_file_import.append(menu)
+
+def unregister():
+    bpy.types.TOPBAR_MT_file_import.remove(menu)
+    bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop_action)
+    bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop)

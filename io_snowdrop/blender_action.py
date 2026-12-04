@@ -1,0 +1,99 @@
+"""Native Blender 4.5 layered Actions for source-pose rigs."""
+from pathlib import Path
+from types import SimpleNamespace
+import hashlib
+import math
+import numpy as np
+import bpy
+from bpy.props import BoolProperty, FloatProperty, StringProperty
+from bpy_extras.io_utils import ImportHelper
+from .mmb24 import require
+from .anim_container import parse
+from .action_plan import ActionPlan
+
+
+def rig_controls(rig):
+    require(rig is not None and rig.type=='ARMATURE' and 'source_control_count' in rig,
+            'Select a Source pose rig imported with Snowdrop 0.35 or newer')
+    controls=sorted((b for b in rig.data.bones if b.get('source_control',False)),key=lambda b:b['source_index'])
+    require([b['source_index'] for b in controls]==list(range(rig['source_control_count'])),'invalid source control indices')
+    names={b.name:i for i,b in enumerate(controls)}
+    raw_axes=bool(rig['source_raw_axes'])
+    axis=np.eye(4) if raw_axes else np.array([[1,0,0,0],[0,0,-1,0],[0,1,0,0],[0,0,0,1]])
+    bones=[];rests=[]
+    for b in controls:
+        require(b.parent is None or b.parent.name in names,'source control parent is a helper')
+        require(not b.use_deform and b.inherit_scale=='FULL' and b.use_inherit_rotation and b.use_local_location,
+                'source control inheritance was modified: '+b.name)
+        require(rig.pose.bones[b.name].rotation_mode=='QUATERNION','source control rotation mode was modified: '+b.name)
+        rest=np.array(b['source_rest_global']).reshape(4,4)
+        require(np.max(np.abs(np.array(b.matrix_local)-axis@rest@axis.T))<1e-4,'source control rest was modified: '+b.name)
+        bones.append(SimpleNamespace(name=b['source_name'],parent=-1 if b.parent is None else names[b.parent.name],matrix=tuple(b['source_local_matrix'])))
+        rests.append(rest)
+    return controls,bones,rests,raw_axes
+
+
+def import_action(context,rig,path, *, start=1.,activate=True):
+    path=Path(path);raw=path.read_bytes();clip=parse(raw)
+    controls,bones,rests,raw_axes=rig_controls(rig)
+    plan=ActionPlan(clip,bones,rests,raw_axes)
+    fps=context.scene.render.fps/context.scene.render.fps_base
+    times,data=plan.bake(fps,start)
+    ad=rig.animation_data
+    if activate and ad is not None:
+        require(not ad.use_tweak_mode and not any(not track.mute for track in ad.nla_tracks),
+                'Deactivate NLA/tweak mode before activating a Snowdrop Action')
+        require(ad.action_blend_type=='REPLACE' and abs(ad.action_influence-1)<1e-6,
+                'Use full Replace action influence before activating a Snowdrop Action')
+    # Complete all decoding and binding before creating anything in the scene.
+    action=bpy.data.actions.new(path.stem)
+    old_action=ad.action if ad else None;old_slot=ad.action_slot if ad else None
+    try:
+        slot=action.slots.new(id_type='OBJECT',name=rig.name)
+        layer=action.layers.new('Snowdrop samples')
+        strip=layer.strips.new(type='KEYFRAME')
+        bag=strip.channelbag(slot,ensure=True)
+        for i,b in enumerate(controls):
+            pb=rig.pose.bones[b.name]
+            for prop,first,size in (('location',0,3),('rotation_quaternion',3,4),('scale',7,3)):
+                for j in range(size):
+                    vals=data[:,i,first+j]
+                    fc=bag.fcurves.new(pb.path_from_id(prop),index=j)
+                    indices=[0,len(times)-1] if len(times)>1 and np.all(vals==vals[0]) else list(range(len(times)))
+                    fc.keyframe_points.add(len(indices))
+                    fc.keyframe_points.foreach_set('co',np.column_stack((times[indices],vals[indices])).astype(np.float32).ravel())
+                    for key in fc.keyframe_points:key.interpolation='LINEAR'
+                    fc.extrapolation='CONSTANT';fc.update()
+        action.use_fake_user=True
+        action['source_path']=str(path);action['source_sha256']=hashlib.sha256(raw).hexdigest()
+        action['source_rate']=clip.rate;action['source_samples']=clip.frames
+        action['source_duration']=clip.duration;action['source_scene_fps']=fps
+        action['source_missing_controls']=len(plan.binding.missing_target)
+        action['source_root_motion']='Retained in source root channels; not extracted'
+        action['source_interpolation']='Linear baked channel curves; native ACL subframe parity unverified'
+        if activate:
+            ad=rig.animation_data_create();ad.action=action;ad.action_slot=slot
+            context.view_layer.update()
+        return action
+    except Exception:
+        if activate and rig.animation_data and rig.animation_data.action==action:
+            rig.animation_data.action=old_action
+            if old_action is not None and old_slot is not None:rig.animation_data.action_slot=old_slot
+        bpy.data.actions.remove(action,do_unlink=True)
+        raise
+
+
+class IMPORT_SCENE_OT_snowdrop_action(bpy.types.Operator,ImportHelper):
+    bl_idname='import_scene.snowdrop_action';bl_label='Import Snowdrop Animation';bl_options={'REGISTER','UNDO'}
+    filename_ext='.anim';filter_glob:StringProperty(default='*.anim',options={'HIDDEN'})
+    start:FloatProperty(name='Start frame',default=1.)
+    activate:BoolProperty(name='Activate Action',default=True)
+    @classmethod
+    def poll(cls,context):
+        obj=context.active_object
+        return obj is not None and obj.type=='ARMATURE' and 'source_control_count' in obj
+    def execute(self,context):
+        try:action=import_action(context,context.active_object,self.filepath,start=self.start,activate=self.activate)
+        except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
+        self.report({'INFO'},f'Imported {action.name}: {action["source_samples"]} samples')
+        return {'FINISHED'}
