@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.30.0 (experimental)
+# Snowdrop Blender Tools — v0.31.0 (experimental)
 
 Modern MMB22–24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
 
@@ -50,7 +50,7 @@ Use `--inventory-only` to inspect the plans without archive data. Omit `--png` t
 
 `blender -b --factory-startup --python-exit-code 1 --python tests/blender_character.py -- body.mmb hair.mmb [texture_dir]`
 
-For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 89 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
+For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 95 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
 
 For the detailed offline acceptance procedure, fixture hashes, numerical tolerances, and reporting requirements, see [Local Rayman acceptance](research/local_validation.md). The expanded character gate accepts `--report` and `--save-blend` after its positional arguments. No automated CI is used.
 
@@ -97,3 +97,5 @@ MMB-08 decodes the pre-geometry MMBP property directory, including per-channel U
 MMB-09 decodes the non-GPU secondary meshlet representation (clustered positions, packed triangles, exact skin/shading records). Primary geometry remains the Blender import source. The second meshlet descriptor array remains semantically unresolved. See [meshlet research](research/mmb09_meshlets.md).
 
 MMB-10–12 decode the GPU triangle adjacency records, identify source bounds and aggregate offsets, provide a complete structural byte ledger, and convert stored tangent vectors/signs to Blender coordinate conventions. See [research](research/mmb10_12_gpu_layout_tangents.md). Unknown runtime fields remain tracked; no new native Blender run.
+
+RIG-01/02 decode file-local auxiliary inverse reference matrices and implement exact affine hierarchy and per-mesh position skinning reference evaluation (`source_globals`, `skin_positions`). Blender retains the neutral bind-space rig, exposes decoded reference transforms, and does not claim runtime default-pose parity. See [rig research](research/rig01_02_reference_transforms.md).

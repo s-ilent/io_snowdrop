@@ -59,8 +59,9 @@ Original first-failure inventory:
 
 | ID | Status | Gap | Completion criteria |
 |---|---|---|---|
-| RIG-01 | OPEN | 48-byte auxiliary transform records stored opaque; body 58, hair 206, 50 shared | Decode record meaning, index mapping and effect on deformation. |
-| RIG-02 | PARTIAL | Default vs bind pose, affine scale/shear and non-palette bones unresolved; current rigid bind-space approximation | Reconstruct source transform relationship, preserve correct source transforms, determine default pose (closed eyelids in current bind pose). Manual posing already passed Codex gate. |
+| RIG-01 | DONE (record decoding) | 3364 auxiliary affine inverse reference matrices decoded; exact complement of palette union in all 34 MMB24 files. | Typed file-local transforms exposed. Residual runtime reference semantics remain RIG-01b. See research/rig01_02_reference_transforms.md. |
+| RIG-01b | OPEN | 60 auxiliary transforms differ from inverse embedded pose; four Teensie prop entries have tiny scales and extreme inverse pivots. Cross-file inverse binds can differ. | Establish reference/hidden-prop behavior, avoid blindly replacing bind transforms. |
+| RIG-02 | PARTIAL | Embedded affine hierarchy and per-mesh skinning reference evaluator implemented; 731424 LOD0 vertices validated against independent calculation. | Exact Blender representation of nonuniform-scale/shear, confirm actual runtime default pose and visually validate. 14 Rayman local pose matrices cannot be represented exactly by ordinary TRS relative to current rest rig. Neutral bind-space import unchanged. |
 | RIG-03 | PARTIAL | Native attachments, mixed skeleton assembly, bone remapping, visibility/costume controllers absent | Resolve source resource links and correct attachment transforms, not guessed filename relationships. |
 | RIG-04 | OPEN | Teensie Ride per-mesh inverse bind conflicts for four bones (hat and queen hair) | Preserve per-mesh bind transforms and determine correct rig/mesh-space relationship without picking an arbitrary matrix. All five physical LODs decode already. |
 | MORPH-01 | PARTIAL | Inline semantic 9 half4 xyz; 42 names recovered; corrective brow outlier 0.91857 confirmed source value. No corrective drivers or alternate encoding. | Resolve scaling/space/channel meanings and corrective association, no clamping; decode observed variants. |

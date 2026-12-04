@@ -6,7 +6,7 @@ from bpy.props import BoolProperty, CollectionProperty, IntProperty, StringPrope
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Matrix, Vector
 from .mmb24 import decode, FormatError, require
-from .rig import rest_frames,names_for,shared_skeleton
+from .rig import rest_frames,names_for,shared_skeleton,merged_auxiliary,auxiliary_inverse_binds
 from .assembly import assemble
 from .presentation import blender_uv,blender_tangent,bone_categories,alternate_sections,TextureLookup
 
@@ -58,6 +58,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
     bones=shared_skeleton(decoded)
     all_meshes=[m for _,_,_,meshes in decoded for m in meshes]
     require(bool(all_meshes),'No mesh sections mapped at the requested LOD')
+    auxiliary=merged_auxiliary(decoded)
     frames,exact,default,binds=rest_frames(bones,all_meshes); names=names_for(bones)
     root=Path(textures) if textures else decoded[0][0].parent
     require(root.is_dir(),'texture root does not exist'); mapfile=root/'snowdrop_materials.json'
@@ -89,7 +90,9 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         bpy.ops.object.mode_set(mode='OBJECT')
         for i,b in enumerate(bones):
             bone=arm.bones[names[i]];bone['source_index']=i;bone['source_name']=b.name;bone['source_local_matrix']=list(b.matrix);bone['source_bind_global']=[v for row in exact[i] for v in row]
+            bone['source_reference_global']=[v for row in default[i] for v in row]
             if i in binds:bone['source_inverse_bind']=[v for row in binds[i] for v in row]
+            if i not in binds and i in auxiliary:bone['source_auxiliary_inverse']=[v for row in auxiliary[i] for v in row]
         collections={}
         for i,category in enumerate(categories):
             if category not in collections:
@@ -131,8 +134,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                     obj['snowdrop_alternate_geometry']='Helicopter mode'
                     context.view_layer.update()
                     obj.hide_set(not show_alternates);obj.hide_render=not show_alternates
-        col['source_auxiliary_transforms_hex']=decoded[0][2].hex()
-        col['source_auxiliary_tables']=json.dumps([{'path':str(p),'indices':[b.auxiliary_index for b in bs],'records_hex':aux.hex()} for p,bs,aux,_ in decoded])
+        col['source_auxiliary_tables']=json.dumps([{'path':str(p),'inverse_transforms':{str(i):m for i,m in auxiliary_inverse_binds(bs,aux).items()}} for p,bs,aux,_ in decoded])
         col['source_lod_mode']=lod_mode;col['source_requested_lod']=lod
         col['source_lod_selection']=json.dumps(lod_selection)
         col['source_material_warnings']=json.dumps(warnings)

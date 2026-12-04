@@ -2,6 +2,7 @@
 Source affine matrices are retained; scale/shear is not a Blender rest property.
 """
 import math
+import struct
 from .mmb24 import require
 
 
@@ -29,17 +30,54 @@ def rigid(m):
     return tuple(tuple(row)+(m[i][3],) for i,row in enumerate(zip(u,v,w)))+((0,0,0,1),)
 
 
-def rest_frames(bones,meshes):
-    globals_=[]; binds={}
+def source_globals(bones, locals_=None):
+    """Exact affine hierarchy; optional row-major local matrices for animation."""
+    require(locals_ is None or len(locals_)==len(bones),'local transform count mismatch')
+    globals_=[]
     for i,b in enumerate(bones):
-        require(-1<=b.parent<i,'invalid bone parent'); m=rows(b.matrix)
+        require(-1<=b.parent<i,'invalid bone parent')
+        m=rows(b.matrix) if locals_ is None else locals_[i]
         globals_.append(m if b.parent<0 else mul(globals_[b.parent],m))
+    return globals_
+
+
+def auxiliary_inverse_binds(bones, auxiliary):
+    """Column-major affine 3x4 inverse reference transforms, indexed per file."""
+    require(len(auxiliary)%48==0,'invalid auxiliary table size')
+    indices=sorted(b.auxiliary_index for b in bones if b.auxiliary_index!=65535)
+    require(indices==list(range(len(auxiliary)//48)),'invalid auxiliary mapping')
+    result={}
+    for i,b in enumerate(bones):
+        if b.auxiliary_index==65535:continue
+        values=struct.unpack_from('<12f',auxiliary,b.auxiliary_index*48)
+        require(all(map(math.isfinite,values)),'nonfinite auxiliary matrix')
+        result[i]=tuple(tuple(values[j*3+k] for j in range(4)) for k in range(3))+((0,0,0,1),)
+    return result
+
+
+def inverse_reference(m):
+    # Normalize the linear block before determinant testing: legitimate uniformly
+    # tiny scale transforms occur in unused Teensie 04 prop bones.
+    scale=max(abs(m[i][j]) for i in range(3) for j in range(3))
+    require(math.isfinite(scale) and scale>0,'singular auxiliary matrix')
+    normalized=tuple(tuple(v/scale for v in row) for row in m[:3])+((0,0,0,1),)
+    inv=affine_inverse(normalized)
+    return tuple(tuple(v/scale for v in row[:3])+(row[3],) for row in inv[:3])+((0,0,0,1),)
+
+
+def rest_frames(bones,meshes, *, auxiliary=None):
+    globals_=source_globals(bones); binds={}
     for mesh in meshes:
         for raw,i in mesh.palette:
             require(0<=i<len(bones),'palette index outside skeleton'); b=rows(raw)
             if i in binds: require(difference(b,binds[i])<1e-5,'inconsistent bind matrices for '+bones[i].name)
             else: binds[i]=b
-    exact=[affine_inverse(binds[i]) if i in binds else g for i,g in enumerate(globals_)]
+    # Palette binds are authoritative for the actual selected geometry. Auxiliary
+    # entries from other parts can differ and must never override them.
+    auxiliary={} if auxiliary is None else auxiliary
+    exact=[affine_inverse(binds[i]) if i in binds else
+           inverse_reference(auxiliary[i]) if i in auxiliary else g
+           for i,g in enumerate(globals_)]
     return [rigid(m) for m in exact],exact,globals_,binds
 
 
@@ -75,3 +113,41 @@ def shared_skeleton(decoded):
                     'conflicting auxiliary transforms for '+b.name)
             records[i]=record
     return bones
+
+
+def merged_auxiliary(decoded):
+    """Common auxiliary entries have already passed shared_skeleton's byte check."""
+    shared_skeleton(decoded)
+    result={}
+    for _,bones,aux,_ in decoded:
+        result.update(auxiliary_inverse_binds(bones,aux))
+    return result
+
+
+def skin_matrices(mesh, globals_):
+    """Source skin matrices using each mesh's own inverse binds (never rigidized)."""
+    matrices={}
+    for raw,i in mesh.palette:
+        require(0<=i<len(globals_),'palette index outside skeleton')
+        matrix=mul(globals_[i],rows(raw))
+        require(i not in matrices or difference(matrices[i],matrix)<1e-5,'conflicting inverse binds within mesh')
+        matrices[i]=matrix
+    return matrices
+
+
+def skin_positions(mesh, globals_, morph_weights=None):
+    """Evaluate affine linear-blend skinning, optionally after inline position morphs.
+
+    This is a reference evaluator, not a claim about runtime corrective drivers.
+    Returns source-space positions without altering mesh or skeleton data.
+    """
+    matrices=skin_matrices(mesh,globals_)
+    morph_weights={} if morph_weights is None else morph_weights
+    require(all(k in mesh.morphs and math.isfinite(w) for k,w in morph_weights.items()),'invalid morph weights')
+    require(len(mesh.positions)==len(mesh.weights),'position/weight count mismatch')
+    result=[]
+    for vi,(p,weights) in enumerate(zip(mesh.positions,mesh.weights)):
+        point=tuple(p[k]+sum(mesh.morphs[name][vi][k]*w for name,w in morph_weights.items()) for k in range(3))
+        require(all(i in matrices for i,_ in weights),'weight outside mesh palette')
+        result.append(tuple(sum(w*(sum(matrices[i][k][j]*point[j] for j in range(3))+matrices[i][k][3]) for i,w in weights) for k in range(3)))
+    return result
