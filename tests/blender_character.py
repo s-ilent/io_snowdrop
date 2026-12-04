@@ -50,6 +50,12 @@ def gate(args, report):
     col,rig,warnings=import_models(bpy.context,paths,textures=str(args.texture_dir.resolve()) if args.texture_dir else '')
     objs=[o for o in col.objects if o.type=='MESH']
     report['material_warnings']=warnings
+    hidden=[o for o in objs if o.hide_get()]
+    assert {o['source_mesh'] for o in hidden}=={'msh_helico','msh_hair_helico'}
+    assert all(o.hide_render for o in hidden)
+    for o in hidden: o.hide_set(False)
+    bpy.context.view_layer.update()
+    assert sum(len(c.bones) for c in rig.data.collections)==250
     assert len(objs)==10 and len(expected)==12
     assert {(p,o['source_mesh']) for o in objs for p in json.loads(o['source_paths'])}==set(expected)
     assert len(rig.data.bones)==len(bones)==250
@@ -85,8 +91,10 @@ def gate(args, report):
         for i,uv in enumerate(src.uv_layers):
             for loop in obj.data.loops:
                 a=obj.data.uv_layers[f'UV{i}'].data[loop.index].uv
-                b=uv[loop.vertex_index];uv_error=max(uv_error,abs(a.x-b[0]),abs(a.y-b[1]))
+                u,v=uv[loop.vertex_index];b=(u,1-v);uv_error=max(uv_error,abs(a.x-b[0]),abs(a.y-b[1]))
         row['uv_error']=uv_error;assert uv_error<1e-5,row
+        assert obj.data.uv_layers.active.name=='UV0' and obj.data.uv_layers['UV0'].active_render
+        assert all(n.uv_map=='UV0' for n in obj.data.materials[0].node_tree.nodes if n.type=='UVMAP')
         row['image_nodes']=[n.image.name for n in obj.data.materials[0].node_tree.nodes if n.type=='TEX_IMAGE' and n.image]
         if src.morphs:
             keys=obj.data.shape_keys.key_blocks
@@ -122,6 +130,7 @@ def gate(args, report):
     assert movement>1e-4 and max(pose_errors.values())<TOL,report['pose']
     for i in deltas:rig.pose.bones[names[i]].matrix_basis=Matrix.Identity(4)
     bpy.context.view_layer.update()
+    for o in hidden: o.hide_set(True)
     if args.save_blend:
         assert not args.save_blend.exists(),'refusing to overwrite blend file'
         args.save_blend.parent.mkdir(parents=True,exist_ok=True)
