@@ -257,6 +257,12 @@ def _decode(data,lod,lod_mode,selection):
         idx=struct.unpack_from(f'<{ni}H',data,start+si-s0); require(max(idx)<n,'triangle index out of range')
         out.append(Mesh(h['name'],pos,list(zip(idx[::3],idx[1::3],idx[2::3])),norms,tang,uv,colors,weights,palette,morph,dict(lod=j,gpu=gpu,primary=p,secondary=q,bounds=h['bounds'],morph_interpretation='experimental direct half4 xyz delta')))
         if 'properties' in h: out[-1].metadata['properties']=h['properties']
+        if q is not None and not gpu:
+            from .meshlets import decode_meshlets
+            clusters=decode_meshlets(data,h,j)
+            out[-1].metadata['meshlets']={'count':len(clusters),
+                'vertices':sum(len(c['positions']) for c in clusters),
+                'triangles':sum(len(c['triangles']) for c in clusters)}
     if selection is not None:
         selection.extend({'mesh':h['name'],'physical_lod':j,'packed_map':h['lodmap']}
                          for h,j in zip(hs,plan))
