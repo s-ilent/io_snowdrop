@@ -51,3 +51,5 @@ Use `--inventory-only` to inspect the plans without archive data. Omit `--png` t
 `blender -b --factory-startup --python-exit-code 1 --python tests/blender_character.py -- body.mmb hair.mmb [texture_dir]`
 
 For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 22 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
+
+For the detailed offline acceptance procedure, fixture hashes, numerical tolerances, and reporting requirements, see [Local Rayman acceptance](research/local_validation.md). The expanded character gate accepts `--report` and `--save-blend` after its positional arguments. No automated CI is used.
