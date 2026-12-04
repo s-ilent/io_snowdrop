@@ -87,11 +87,11 @@ def headers(data):
         attrs,widths=attributes(desc); source,sw=attributes(desc2) if gpu else (attrs,widths)
         require(widths==strides,'primary descriptor stride mismatch')
         if gpu:
-            require(sw[1]==0 and set(source).issuperset({(0,0),(2,0),(3,0),(4,0),(5,0)}),'unsupported GPU layout')
+            require(sw[1]==0 and set(source).issuperset({(0,0),(3,0),(4,0),(5,0)}),'unsupported GPU layout')
             require({c for sem,c in source if sem==9}==set(range(len(names))),'morph names/attributes disagree')
         else: require(not names,'unexpected inline morph table')
         required={(0,0):11,(2,0):14,(3,0):15,(4,0):61,(5,0):61}
-        rigid_skin=not gpu and (2,0) not in source
+        rigid_skin=(2,0) not in source
         if rigid_skin:
             del required[(2,0)]
             require((2,1) not in source and (3,1) not in source,
@@ -137,8 +137,8 @@ def decode(data,lod=0):
             if (8,0) in attrs: colors.append(tuple(v/255 for v in get((8,0),i)))
             ids=get((3,0),i,True)
             if (2,0) not in source:
-                # Observed non-GPU rigid skin: one palette index, three zero bytes.
-                require(not gpu and ids[1:]==(0,0,0),
+                # Observed rigid skin: one palette index, three zero bytes.
+                require(ids[1:]==(0,0,0),
                         'unsupported rigid skin indices')
                 ws=(255,0,0,0)
             else:

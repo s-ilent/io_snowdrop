@@ -15,7 +15,7 @@ Status: DONE = implemented and evidenced within stated scope; OPEN = actionable;
 | ID | Status | Gap | Completion criteria |
 |---|---|---|---|
 | MMB-01 | DONE | Non-GPU index-only rigid skin | All eight affected models decode all LODs; 33 sections and 135 mesh-LODs checked. Teensie Ride exposes RIG-04. See research/mmb01_rigid_skin.md. |
-| MMB-02 | OPEN | GPU second descriptor set has bone indices but no weights (3 first failures) | Decode rigid representation and morphs; validate source stream lengths and indices. |
+| MMB-02 | DONE | GPU index-only rigid skin | All three affected models decode all physical LODs and construct bind frames. Three sections, 12 mesh-LODs verified; see research/mmb02_gpu_rigid_skin.md. |
 | MMB-03 | OPEN | Teensie 03 msh_weaponBall_03 alternative LOD header, invalid count 858918916 | Resolve count/map packing, verify every range. |
 | MMB-04 | OPEN | Spikyhand MMB22 | Version-specific reader, all observed LODs. |
 | MMB-05 | OPEN | Squirrel MMB23 | Version-specific reader, all observed LODs. |
@@ -29,6 +29,8 @@ Status: DONE = implemented and evidenced within stated scope; OPEN = actionable;
 | MMB-13 | OPEN | Later failures obscured by first rejection | Corpus 36/36 all actual LODs, with explicit reasons for any remaining unsupported data; never silently skip mesh sections. |
 
 Post-MMB-01 corpus: 30/36 decode all LODs; 29/36 also construct bind frames. The previously working 22 models/80 model-LOD combinations are field-for-field unchanged. Six parser failures remain (MMB-02/03/04/05); one independent bind conflict (RIG-04).
+
+Post-MMB-02 corpus: 33/36 decode all LODs; 32/36 also construct bind frames. All 116 previously decoded model-LOD combinations are field-for-field unchanged, including Teensie Ride geometry. Three parser failures (MMB-03/04/05) and one independent bind conflict (RIG-04) remain.
 
 Original first-failure inventory:
 - MMB-01: Rabbit 01 msh_eyes_lowPoly; Rat 01 msh_eyes_lowPoly; Skeleton 01 msh_guitare; Skeleton 02 msh_armRight_lowpoly; Teensie King msh_kingDiamond; Princess msh_princessDiamond; Queen msh_queenDiamond1; Ride msh_prisonerClothes.
@@ -102,7 +104,7 @@ Other indexed resource categories have no complete supplied sample and are not s
 
 ## Release gates and execution order
 
-1. MMB-01 completed; next MMB-02, then rerun corpus and continue MMB-03/04/05/06/13. Record actual attributes and downstream failures.
+1. MMB-01/02 completed; next MMB-03, then rerun corpus and continue MMB-03/04/05/06/13. Record actual attributes and downstream failures.
 2. Account for ignored MMB fields (07–12), auxiliary transforms (RIG-01/02) and inline morph interpretation (MORPH-01). In parallel decode available BV2/Juice, then native associations.
 3. Material shader resources and texture-backed morphs as available. Validate actual textured import. Do not invent source data.
 4. Animation reader and Actions; other character resource links.
