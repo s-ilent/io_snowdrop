@@ -143,3 +143,7 @@ First usable character release requires all observed character mesh variants in 
 ## v0.44 candidate: animation source persistence
 
 - Exact ANIM bytes, typed envelope and supported ACL track/segment records archived independently of rig binding. Unsupported codecs retained raw with explicit diagnostic. Added source-only Blender import and Action source link; no changes to Action sampling or LOD policy. Next: recursive native graph dependency resolution. Native gate and full current regression pending.
+
+## v0.45 candidate: recursive graph dependency discovery
+
+- New bounded path-candidate traversal with raw and indexed graph records, no execution. Optional exact-root character shadergraph resolution and source-only graph import. Non-graph references are inventory-only; candidate edges do not assert runtime semantics. Real Rayman graph walk: 12 decoded documents, 4,586 records, 38 identities and 74 candidate edges (69 literal, five sidecar). Missing external normal-transform compound is in part 10. Next Juice source decoding; native Blender and full repository gates pending. All-LOD ingestion remains deferred.

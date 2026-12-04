@@ -69,7 +69,7 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
     return mat
 
 
-def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True):
+def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True, resource_root=''):
     decoded=[]; lod_selection=[]; model_sources=[]
     for p in paths:
         p=Path(p); selection=[]; source={}
@@ -98,13 +98,16 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
     mapping=json.loads(mapfile.read_text(encoding='utf-8')) if mapfile.is_file() else {}
     from .preview_profile import load_profile, alternate_labels
     profile=load_profile(preview_profile) if preview_profile else load_profile() if use_legacy_preview and not native_graph else {}
-    source_documents=None;source_diagnostics=[]
+    source_documents=None;source_diagnostics=[];dependency_source=None
     if native_graph:
         from .source_documents import SourceDocuments
         from .native_materials import load_materials,load_facial,native_mapping,facial_mapping
         source_documents=SourceDocuments()
+        if resource_root:
+            from .blender_dependencies import capture_local
+            dependency_source=capture_local(native_graph,resource_root)
         try:
-            records=load_materials(native_graph,sources=source_documents,diagnostics=source_diagnostics)
+            records=load_materials(native_graph,sources=source_documents,diagnostics=source_diagnostics,resource_root=resource_root)
             mapping=native_mapping(decoded,records,mapping)
         except FormatError as exc:source_diagnostics.append('Material conversion: '+str(exc))
         if 'visuals' in source_documents.documents:
@@ -217,6 +220,10 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
             txt=bpy.data.texts.new(col.name+' | BV2 source.json');texts.append(txt)
             txt.write(json.dumps(source_documents.snapshot(),ensure_ascii=False,allow_nan=False,separators=(',',':')))
             txt.use_fake_user=True;col['snowdrop_source_document_text']=txt.name
+        if dependency_source is not None:
+            from .blender_dependencies import persist
+            txt=persist(dependency_source,col.name);texts.append(txt)
+            col['snowdrop_dependency_source_text']=txt.name
         model_texts=[]
         for p,source in model_sources:
             txt=bpy.data.texts.new(p.name+' | MMB source.json');texts.append(txt)
@@ -259,12 +266,13 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     raw_axes:BoolProperty(name='Keep source axes',default=False)
     textures:StringProperty(name='Texture directory',subtype='DIR_PATH')
     native_graph:StringProperty(name='Native visuals graph (optional)',subtype='FILE_PATH')
+    resource_root:StringProperty(name='Extracted resource root (optional)',subtype='DIR_PATH')
     native_facial:BoolProperty(name='Native facial drivers (experimental)',default=False)
     preview_profile:StringProperty(name='Custom preview profile (optional)',subtype='FILE_PATH')
     use_legacy_preview:BoolProperty(name='Legacy preview (without native graph)',default=True)
     def execute(self,context):
         paths=[Path(self.directory)/f.name for f in self.files] or [Path(self.filepath)]
-        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial,bpy.path.abspath(self.preview_profile) if self.preview_profile else '',self.use_legacy_preview)
+        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial,bpy.path.abspath(self.preview_profile) if self.preview_profile else '',self.use_legacy_preview,bpy.path.abspath(self.resource_root) if self.resource_root else '')
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         for obj in context.selected_objects: obj.select_set(False)
         rig.select_set(True);context.view_layer.objects.active=rig
@@ -272,21 +280,25 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
 
 from .blender_action import IMPORT_SCENE_OT_snowdrop_action
 from .blender_animation_source import IMPORT_SCENE_OT_snowdrop_animation_source
+from .blender_dependencies import IMPORT_SCENE_OT_snowdrop_graph_source
 
 
 def menu(self,context):
     self.layout.operator(IMPORT_SCENE_OT_snowdrop.bl_idname,text='Snowdrop Character (.mmb)')
     self.layout.operator(IMPORT_SCENE_OT_snowdrop_action.bl_idname,text='Snowdrop Animation (.anim)')
     self.layout.operator(IMPORT_SCENE_OT_snowdrop_animation_source.bl_idname,text='Snowdrop Animation Source (.anim)')
+    self.layout.operator(IMPORT_SCENE_OT_snowdrop_graph_source.bl_idname,text='Snowdrop Graph Source (BV2)')
 
 def register():
     bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop)
     bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop_action)
     bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop_animation_source)
+    bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop_graph_source)
     bpy.types.TOPBAR_MT_file_import.append(menu)
 
 def unregister():
     bpy.types.TOPBAR_MT_file_import.remove(menu)
+    bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop_graph_source)
     bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop_animation_source)
     bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop_action)
     bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop)

@@ -108,7 +108,7 @@ def pbr_channels(root, labels):
             if (v:=follow(source(metadata[0],pin))) is not None}
 
 
-def load_materials(path, *, sources=None, diagnostics=None):
+def load_materials(path, *, sources=None, diagnostics=None, resource_root=''):
     """Read source graphs first; unsupported conversion does not discard inputs."""
     from .source_documents import SourceDocuments
     from .mmb24 import FormatError
@@ -117,9 +117,16 @@ def load_materials(path, *, sources=None, diagnostics=None):
     path=Path(path);doc=sources.read('visuals',path)
     require(doc is not None,'cannot decode selected visuals graph')
     root=doc.root;maps={};hashes={};channels={};eyes={};hair={}
+    from .dependencies import local_resolver
+    resolve=local_resolver(resource_root) if resource_root else None
     for shader in shader_paths(root):
-        name=PurePosixPath(shader).with_suffix('.mshadergraph').name
-        sgdoc=sources.read(shader,path.parent/name)
+        sidecar=PurePosixPath(shader).with_suffix('.mshadergraph')
+        local=resolve(str(sidecar)) if resolve is not None else path.parent/sidecar.name
+        if local is None:
+            sources.entries[shader]={'path':None,'status':'missing','diagnostic':'not found at resource-root path '+str(sidecar)}
+            sgdoc=None
+        else:
+            sgdoc=sources.read(shader,local)
         maps[shader]={};channels[shader]={};eyes[shader]=None;hair[shader]=None
         hashes[shader]=sources.entries[shader].get('sha256')
         if sgdoc is None:
