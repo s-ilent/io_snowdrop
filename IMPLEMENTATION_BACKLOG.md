@@ -1,0 +1,108 @@
+# Implementation backlog — Snowdrop Blender Tools
+
+Baseline v0.20.0: 7c527a97da7ae52fce5eeed91364bde7b6f0d6d3. This is a completion checklist for the character importer, not a wishlist. No CI. No game binaries in the repository. Do not prioritize UI, posing conveniences or extraction wrappers over implementing missing data.
+
+## Evidence
+
+Six supplied archive parts: 15, 61, 62, 237, 318, 370. TOC: 980,002 paths, 172 extensions/categories including extensionless paths, 69,274 complete resources, 1,534 partial resources. Model corpus: 36 complete MMBs (34 v24, one v22, one v23), 533 partial. 22/36 pass every available physical LOD and bind-frame construction. First failures below are not exhaustive downstream failures.
+
+Codex local acceptance (user-provided report): base 7fa696ff7a1826e051de9617c432650fbd99c0a5 plus two uncommitted fixes for file-local auxiliary indices and preservation of both auxiliary tables. Blender 4.5.0 Beta 531bc5ca6999. 22/22 standalone tests; native smoke and real character gate PASS. 10 objects, 35,949 vertices, 58,305 triangles, 250 bones, 42 morphs. Matrix error 2.7597e-05, rest 1.727e-07, UV 2.98e-08, morphs 1.208e-07–1.372e-07, hierarchical pose 6.12e-07. Reported coherent visual poses, ordinary morphs and normals; closed eyelids at bind pose. Corrective brow outlier confirmed in source. No actual textures in that run. Both fixes already covered in v0.19 (including shared auxiliary record validation). This is not native validation of v0.20. No need to repeat pose experiments unless a relevant implementation changes.
+
+Status: OPEN = actionable; PARTIAL = implemented incompletely or provisionally; BLOCKED = required payload/evidence missing; DEFERRED = separate scope. Close only with implemented support and reproducible evidence; unknown bytes remain explicitly tracked.
+
+## P0: Model completeness
+
+| ID | Status | Gap | Completion criteria |
+|---|---|---|---|
+| MMB-01 | OPEN | Non-GPU semantic 3 format 15 without semantic 2 weights (8 first failures) | Determine rigid binding from actual indices/palette; decode every affected section without fabricated weights. |
+| MMB-02 | OPEN | GPU second descriptor set has bone indices but no weights (3 first failures) | Decode rigid representation and morphs; validate source stream lengths and indices. |
+| MMB-03 | OPEN | Teensie 03 msh_weaponBall_03 alternative LOD header, invalid count 858918916 | Resolve count/map packing, verify every range. |
+| MMB-04 | OPEN | Spikyhand MMB22 | Version-specific reader, all observed LODs. |
+| MMB-05 | OPEN | Squirrel MMB23 | Version-specific reader, all observed LODs. |
+| MMB-06 | PARTIAL | Six format IDs only (7,11,14,15,19,61); hardcoded semantics. No static/unskinned path, 32-bit indices, alternative primitive modes, zero UV channels, other weight encodings. Some are hypothetical until observed. | Inventory actual variants; decode observed formats and improve errors with file, mesh, LOD, offset, format and semantic. |
+| MMB-07 | OPEN | Logical LOD map ignored; physical index clamped, no true logical LOD or all-LOD import | Interpret mapping, section availability and thresholds; implement correct selection. |
+| MMB-08 | OPEN | MMBP/RTLO/BNDS/BNDV blocks skipped | Parse framing, payload, meaning; account for all block bytes. |
+| MMB-09 | OPEN | Non-GPU seven-word secondary LOD record/payload range-checked but not decoded | Determine data layout and relation to primary streams. |
+| MMB-10 | OPEN | GPU 16-byte per-vertex secondary span: only UV0 first four bytes checked; remaining twelve ignored. Primary stream-0 descriptors not decoded in GPU path. | Interpret all meaningful fields, stream correspondence and runtime-only layout. |
+| MMB-11 | OPEN | Unknown header words, flags, post-palette/GPU extra words, LOD record fields, optional float/word fields, final six floats, bounds, padding, extent/chunk boundary and trailing data | Byte-range ledger with decoded, verified padding, runtime-only or unresolved classifications; expose useful data. |
+| MMB-12 | PARTIAL | Normal W discarded; tangent axes/handedness unresolved, only color0, constrained UV and position encodings | Decode meaningful components and coordinate conventions, including V flip; test all observed channels. |
+| MMB-13 | OPEN | Later failures obscured by first rejection | Corpus 36/36 all actual LODs, with explicit reasons for any remaining unsupported data; never silently skip mesh sections. |
+
+First-failure inventory:
+- MMB-01: Rabbit 01 msh_eyes_lowPoly; Rat 01 msh_eyes_lowPoly; Skeleton 01 msh_guitare; Skeleton 02 msh_armRight_lowpoly; Teensie King msh_kingDiamond; Princess msh_princessDiamond; Queen msh_queenDiamond1; Ride msh_prisonerClothes.
+- MMB-02: Rabbid 01 msh_teeth (includes bs_teeth_bwah morph); Teensie 02 msh_wateringCan_02; Teensie 04 msh_scalp_04.
+- MMB-03: Teensie 03 msh_weaponBall_03.
+- MMB-04: chr_spikyhand_body_01_rig_realtime.mmb, version 22.
+- MMB-05: chr_squirrel_01_rig_realtime.mmb, version 23.
+
+## P0: Rig and morph data
+
+| ID | Status | Gap | Completion criteria |
+|---|---|---|---|
+| RIG-01 | OPEN | 48-byte auxiliary transform records stored opaque; body 58, hair 206, 50 shared | Decode record meaning, index mapping and effect on deformation. |
+| RIG-02 | PARTIAL | Default vs bind pose, affine scale/shear and non-palette bones unresolved; current rigid bind-space approximation | Reconstruct source transform relationship, preserve correct source transforms, determine default pose (closed eyelids in current bind pose). Manual posing already passed Codex gate. |
+| RIG-03 | PARTIAL | Native attachments, mixed skeleton assembly, bone remapping, visibility/costume controllers absent | Resolve source resource links and correct attachment transforms, not guessed filename relationships. |
+| MORPH-01 | PARTIAL | Inline semantic 9 half4 xyz; 42 names recovered; corrective brow outlier 0.91857 confirmed source value. No corrective drivers or alternate encoding. | Resolve scaling/space/channel meanings and corrective association, no clamping; decode observed variants. |
+| MORPH-02 | BLOCKED | Texture-backed blendshape DDS (parts 324/450); engine vertex_morph.h (0); specialized shader payloads | Decode vertex indexing, deltas, packing and relationship to inline data; import appropriate keys. |
+| MORPH-03 | OPEN/BLOCKED | BV2 driver graphs, corrective controls and facial resource links | Decode available graph structure first; obtain missing relevant payloads if necessary; native mappings rather than invented drivers. |
+
+## P0: Native materials and relationships
+
+| ID | Status | Gap | Completion criteria |
+|---|---|---|---|
+| DOC-01 | OPEN | BV2 binary documents (FF 42 56 32): mgraphobject, manimsys, manimsubsys, mlayer. Current repository has no decoder. Older BVM research is separate. | Typed document reader, tables, references, graph structure, verified bounds and consumption. |
+| DOC-02 | OPEN | Juice documents (27,704 complete); include/reference structure unimplemented | Parse syntax and resource references without executing scripts. |
+| MAT-01 | OPEN/BLOCKED | Native mesh/material/shader/texture associations absent; hardcoded Rayman defaults. .mmaterial, .mmatdb, .mpinoverrides, .mpresetcolor, .skin, .costume, .costumebundle | Recover mappings from available documents; inspect missing resources as needed; support other characters and costumes. |
+| MAT-02 | BLOCKED | Editable .mshadergraph and compiled .mshader/.mmdshader/.mshaders, shader family graphs, parameter/pin layouts not supported; graph samples in part 14 | Resolve material inputs, texture roles, channel swizzles and constants using actual shader evidence; do not guess packed channels. |
+| MAT-03 | PARTIAL | Body/clothing normal packed channels; tangents and sign; roughness/metallic/AO/subsurface/emission/opacity masks; color spaces | Reconstruct supported surface parameters and link appropriate Blender nodes; preserve unknown inputs. |
+| MAT-04 | PARTIAL | Hair alpha/tint approximation; iris offset not interpreted; helicopter material absent | Decode hair color/root-tip/AO, eye texture and opacity behavior, assign remaining mesh. |
+| MAT-05 | PARTIAL | UV atlas and V conversion implemented; textured v0.20 native validation absent | Actual images assigned for expected meshes, verify rendered atlas orientation, hair opacity and channel usage. |
+
+## P1: Animation and additional character data
+
+| ID | Status | Gap | Completion criteria |
+|---|---|---|---|
+| ANIM-01 | OPEN | ANIM23 header reader exists only in prior research bundle; no repository integration. 2748 complete .anim, 2740 ACL legacy signature, 8 other containers in prior audit | Port reader, decode actual ACL version, validate clip metadata and all sample frames. |
+| ANIM-02 | OPEN | No ACL decoder, non-ACL codec support, bone mapping, reference/default tracks, root motion | Decode local transforms with correct conventions and compare independent samples; identify remaining 8 codecs. |
+| ANIM-03 | OPEN | No Blender Actions, timing, quaternion/scale channels, morph animation, retargeting | Import verified clips and tracks onto matching armature; preserve timing and root motion. |
+| ANIM-04 | OPEN | .serveranim (1775 complete), .manimsys (276), .manimsubsys (54) | Identify data relationships and character-relevant animation control data. |
+| ANIM-05 | BLOCKED | animationmapping/list, animconstantmapping/list, manimevent/track, manimsync, manimsysbin, mbakedaniminfo, biksolver_graph | Inspect sample payloads when available; implement character-relevant links, mapping and events. |
+| PHY-01 | OPEN | .mphys (642 complete) collision/physics resources unparsed | Determine shape, bind/attachment and collision geometry for optional character import; simulation not necessary for static character release. |
+| LEG-01 | DEFERRED | Kingdom Battle/SoH MMB9–12 and older BVM/animation readers exist in separate research bundles, absent from current add-on | Reintegrate if supporting Rabbids games is a release requirement; do not advertise support now. |
+
+## Extraction maintenance (not current development priority)
+
+| ID | Status | Gap |
+|---|---|---|
+| ARC-01 | PARTIAL | WEST v43 observed variant only, raw and codec 19; other archive versions, codecs, metadata/checksum candidates, install-part tables and suffix variants unsupported. |
+| TEX-01 | PARTIAL | STF2 specific 2D BC1/4/7 layout; 12 actual full chains verified. Native DDS header records (55), other STF2 layouts, formats, arrays/cubes/volumes, packed tail metadata, other texture containers (.tif etc.) unsupported. |
+| TEX-02 | PARTIAL | Legacy BC1 DDS loses sRGB flag; actual texture interpretation determined by usage. |
+| ARC-02 | PARTIAL | 533 partial MMBs and 1001 partial DDSs cannot be fully decoded without corresponding archives; broader corpus needed after current 36. |
+| TOOL-01 | PARTIAL | Extractors are external scripts; Windows libzstd/Pillow setup and direct archive import not yet tested as complete user workflow. |
+
+## Complete available resource inventory (by extension)
+
+| Extension | Indexed | Complete | Partial | Support in current repository |
+|---|---:|---:|---:|---|
+| .mmb | 103475 | 36 | 533 | partial model decoder |
+| .dds | 13903 | 31 | 1001 | subset; 12 actual tested |
+| .anim | 5486 | 2748 | 0 | none |
+| .serveranim | 2541 | 1775 | 0 | none |
+| .juice | 52835 | 27704 | 0 | none |
+| .mgraphobject | 52310 | 31855 | 0 | none |
+| .mlayer | 14586 | 4153 | 0 | none |
+| .manimsys | 320 | 276 | 0 | none |
+| .manimsubsys | 68 | 54 | 0 | none |
+| .mphys | 656 | 642 | 0 | none |
+
+Other indexed resource categories have no complete supplied sample and are not supported. General scene/terrain/scatter/lighting/camera/UI/audio/gameplay/localization and scripting are outside immediate character release; .mlayer scene assembly is separate from decoding its BV2 document. Do not confuse archive listing with semantic format support.
+
+## Release gates and execution order
+
+1. MMB-01/02, then rerun corpus and continue MMB-03/04/05/06/13. Record actual attributes and downstream failures.
+2. Account for ignored MMB fields (07–12), auxiliary transforms (RIG-01/02) and inline morph interpretation (MORPH-01). In parallel decode available BV2/Juice, then native associations.
+3. Material shader resources and texture-backed morphs as available. Validate actual textured import. Do not invent source data.
+4. Animation reader and Actions; other character resource links.
+5. Release documentation and cleanup, only after implementation. Current standalone 40 tests are a baseline, not completeness. Local Blender acceptance on actual assets at release revision; no CI. No repeated pose work unless new code requires regression testing.
+
+First usable character release requires all observed character mesh variants in the complete corpus, meaningful skeletal data and morph support, source-driven basic materials, explicit remaining unsupported data, and actual Blender validation. Full character support also includes animation. No full-game or all-Snowdrop coverage claim.
