@@ -22,7 +22,6 @@ def affine_inverse(m):
     return tuple(tuple(x/det for x in row)+(-dot(row,t)/det,) for row in basis)+((0,0,0,1),)
 def difference(a,b): return max(abs(x-y) for r,s in zip(a,b) for x,y in zip(r,s))
 
-
 def rigid(m):
     x,y,z=tuple(zip(*(r[:3] for r in m[:3])))
     u=unit(x); v=unit(tuple(a-dot(y,u)*b for a,b in zip(y,u))); w=cross(u,v)

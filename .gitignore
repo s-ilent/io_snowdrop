@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.blend
+*.blend1
+*.mmb
+*.sdfdata
+*.sdftoc
+*.sdfver
+*.dds
+*.anim
+/extracted/
+/dist/
