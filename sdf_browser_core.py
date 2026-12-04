@@ -135,11 +135,25 @@ class Catalog:
         if len(rows)==1:return unpack_entry(*rows[0]),'casefold'
         return None,'ambiguous' if rows else 'not indexed'
 
-    def search(self, text='', extension='.mmb', limit=1000):
-        text=text.strip().casefold()
-        rows=self.db.execute('SELECT path,payload FROM files WHERE (?="" OR ext=?) AND instr(folded,?)>0 ORDER BY path LIMIT ?',
-                             (extension,extension,text,limit+1)).fetchall()
+    def search(self, text='', extension='.mmb', limit=1000, *, offset=0, named_only=False):
+        from sdf_asset_browser import words
+        terms=words(text)
+        conditions=[];params=[]
+        if extension:conditions.append('ext=?');params.append(extension)
+        if named_only:conditions.append("instr(folded,'/maps/')=0")
+        for term in terms:
+            conditions.append('instr(folded,?)>0');params.append(term)
+        where=' WHERE '+' AND '.join(conditions) if conditions else ''
+        rows=self.db.execute('SELECT path,payload FROM files'+where+' ORDER BY path LIMIT ? OFFSET ?',
+                             (*params,limit+1,offset)).fetchall()
         return [unpack_entry(*r) for r in rows[:limit]],len(rows)>limit
+
+    def characters(self, text='', offset=0, limit=100):
+        from sdf_asset_browser import CharacterIndex
+        if not hasattr(self,'_character_index'):
+            paths=(r[0] for r in self.db.execute("SELECT path FROM files WHERE ext IN ('.mmb','.bvm')"))
+            self._character_index=CharacterIndex(paths)
+        return self._character_index.search(text,offset,limit)
 
     def related(self, e, animations=False):
         parts=PurePosixPath(e.path).parts

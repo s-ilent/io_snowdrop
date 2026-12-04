@@ -1,17 +1,20 @@
 """PySide6 standalone SDF model and related-resource extractor."""
 import sys
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from threading import Event
 
-from PySide6.QtCore import Qt, QThread, Signal, QSettings, QUrl
+from PySide6.QtCore import Qt, QThread, Signal, QSettings, QUrl, QTimer
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,
     QFormLayout,QLineEdit,QPushButton,QLabel,QComboBox,QCheckBox,QFileDialog,QSplitter,
     QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QProgressBar,QPlainTextEdit,
-    QMessageBox)
+    QMessageBox,QDialog,QDialogButtonBox,QListWidget,QListWidgetItem)
 
-from sdf_browser_core import Catalog, Cancelled, archive_name
+from sdf_browser_core import Catalog, Cancelled, archive_name, suffix
+from sdf_asset_browser import preferred_models
+
+PAGE_SIZE=100
 
 
 class Task(QThread):
@@ -44,7 +47,7 @@ class Window(QMainWindow):
     def __init__(self):
         super().__init__();self.setWindowTitle('Snowdrop SDF Extractor');self.resize(1280,850)
         self.settings=QSettings('SnowdropTools','SDFExtractor')
-        self.catalog=None;self.task=None;self.plan_data=None;self.result_entries=[];self.path_buttons=[]
+        self.catalog=None;self.task=None;self.plan_data=None;self.result_entries=[];self.path_buttons=[];self.result_groups=[];self.page=0;self.group_plan=False
         central=QWidget();self.setCentralWidget(central);layout=QVBoxLayout(central)
         title=QLabel('Snowdrop SDF Extractor');title.setStyleSheet('font-size: 22px; font-weight: 600')
         layout.addWidget(title)
@@ -60,14 +63,22 @@ class Window(QMainWindow):
         splitter=QSplitter(Qt.Orientation.Vertical);layout.addWidget(splitter,1)
         top=QWidget();tl=QVBoxLayout(top);tl.setContentsMargins(0,0,0,0);splitter.addWidget(top)
         searchbar=QHBoxLayout();tl.addLayout(searchbar)
-        self.query=QLineEdit();self.query.setPlaceholderText('Search model or resource path (e.g. rayman, chr_teensie)')
+        self.query=QLineEdit();self.query.setPlaceholderText('Search by name, e.g. Barbara, Rayman hair, Teensie 01');self.query.setClearButtonEnabled(True)
         self.kind=QComboBox()
-        for name,ext in [('Models (.mmb)','.mmb'),('Legacy models (.bvm)','.bvm'),('Graph objects','.mgraphobject'),('Compounds','.mcompoundnode'),('Animation systems','.manimsys'),('Textures','.dds'),('All resources','')]:
+        for name,ext in [('Characters (grouped)','characters'),('Named models (no map entities)','named_models'),('All models (.mmb)','.mmb'),('Legacy models (.bvm)','.bvm'),('Graph objects','.mgraphobject'),('Compounds','.mcompoundnode'),('Animation systems','.manimsys'),('Textures','.dds'),('All resources','')]:
             self.kind.addItem(name,ext)
         self.search_button=QPushButton('Search');searchbar.addWidget(self.query,1);searchbar.addWidget(self.kind);searchbar.addWidget(self.search_button)
         self.search_button.clicked.connect(self.search);self.query.returnPressed.connect(self.search)
+        self.search_timer=QTimer(self);self.search_timer.setSingleShot(True);self.search_timer.setInterval(300)
+        self.search_timer.timeout.connect(self.search)
+        self.query.textChanged.connect(lambda _:self.search_timer.start() if self.kind.currentData()=='characters' and self.catalog and not self.task else None)
+        self.kind.currentIndexChanged.connect(self.search)
         self.copy_parts=QPushButton('Copy selected archive details');self.copy_parts.clicked.connect(self.copy_selected_details);searchbar.addWidget(self.copy_parts)
-        self.search_label=QLabel('Open a table of contents to begin.');tl.addWidget(self.search_label)
+        self.search_label=QLabel('Open a table of contents to begin.')
+        pages=QHBoxLayout();tl.addLayout(pages);pages.addWidget(self.search_label,1)
+        self.prev_page=QPushButton('Previous');self.next_page=QPushButton('Next')
+        self.prev_page.clicked.connect(lambda:self.change_page(-1));self.next_page.clicked.connect(lambda:self.change_page(1))
+        pages.addWidget(self.prev_page);pages.addWidget(self.next_page);self.has_next=False
         self.results=table(['Resource path','Availability','All source archives','Raw size'])
         self.results.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.Stretch);self.results.horizontalHeader().setStretchLastSection(False)
         tl.addWidget(self.results,1)
@@ -78,7 +89,7 @@ class Window(QMainWindow):
         self.bc1=QCheckBox('Allow provisional BC1');self.bc1.setChecked(True)
         self.mode=QComboBox()
         for name,key in [('DDS — highest mip','top'),('DDS — full mip chain','full'),('PNG — highest mip','png')]:self.mode.addItem(name,key)
-        self.plan_button=QPushButton('Find related files')
+        self.plan_button=QPushButton('Choose models / review extraction')
         self.plan_button.clicked.connect(self.build_plan)
         for w in (self.related,self.animations,self.bc1,self.mode,self.plan_button):options.addWidget(w)
         bottom=QWidget();bl=QVBoxLayout(bottom);bl.setContentsMargins(0,0,0,0);splitter.addWidget(bottom)
@@ -87,7 +98,7 @@ class Window(QMainWindow):
         self.plan_table.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.Stretch)
         bl.addWidget(self.plan_table,1)
         buttons=QHBoxLayout();bl.addLayout(buttons)
-        self.all_button=QPushButton('Check available');self.none_button=QPushButton('Uncheck all');self.extract_button=QPushButton('Extract checked files')
+        self.all_button=QPushButton('Check all available');self.none_button=QPushButton('Uncheck all');self.extract_button=QPushButton('Extract checked files')
         self.all_button.clicked.connect(lambda:self.check_all(True));self.none_button.clicked.connect(lambda:self.check_all(False));self.extract_button.clicked.connect(self.extract)
         self.folder_button=QPushButton('Open output folder');self.folder_button.clicked.connect(self.open_output)
         self.database=QCheckBox('Build resource database');self.database.setChecked(True)
@@ -100,9 +111,10 @@ class Window(QMainWindow):
         self.cancel_button=QPushButton('Cancel');self.cancel_button.clicked.connect(self.cancel_task)
         status.addWidget(self.status,1);status.addWidget(self.progress);status.addWidget(self.cancel_button)
         self.controls=[self.toc,self.root,self.output,self.open_button,self.query,self.kind,self.search_button,self.results,
-                       self.related,self.animations,self.bc1,self.mode,self.plan_button,self.plan_table,self.all_button,self.none_button,self.extract_button,self.database,self.copy_parts,self.copy_plan,*self.path_buttons]
+                       self.related,self.animations,self.bc1,self.mode,self.plan_button,self.plan_table,self.all_button,self.none_button,self.extract_button,self.database,self.copy_parts,self.copy_plan,self.prev_page,self.next_page,*self.path_buttons]
         for w in (self.related,self.animations,self.bc1):w.toggled.connect(self.invalidate_plan)
-        self.mode.currentIndexChanged.connect(self.invalidate_plan)
+        self.mode.currentIndexChanged.connect(self.refresh_options)
+        self.bc1.toggled.connect(self.refresh_options)
         self.root.textChanged.connect(self.invalidate_catalog);self.toc.textChanged.connect(self.invalidate_catalog)
         self.set_idle()
 
@@ -124,7 +136,7 @@ class Window(QMainWindow):
     def invalidate_catalog(self,*_):
         if self.task:return
         if self.catalog:self.catalog.close();self.catalog=None
-        self.results.setRowCount(0);self.result_entries=[];self.invalidate_plan();self.set_idle()
+        self.results.setRowCount(0);self.result_entries=[];self.result_groups=[];self.page=0;self.has_next=False;self.invalidate_plan();self.set_idle()
 
     def invalidate_plan(self,*_):
         self.plan_data=None;self.plan_table.setRowCount(0);self.plan_label.setText('Extraction plan — find related files.')
@@ -135,6 +147,8 @@ class Window(QMainWindow):
         for w in self.controls:w.setEnabled(not busy)
         for w in (self.query,self.kind,self.search_button,self.results,self.plan_button,self.copy_parts):w.setEnabled(not busy and self.catalog is not None)
         for w in (self.plan_table,self.all_button,self.none_button,self.extract_button,self.copy_plan):w.setEnabled(not busy and self.plan_data is not None)
+        self.prev_page.setEnabled(not busy and self.catalog is not None and self.page>0)
+        self.next_page.setEnabled(not busy and self.catalog is not None and self.has_next)
         self.cancel_button.setEnabled(busy)
 
     def start(self,fn,done):
@@ -169,42 +183,106 @@ class Window(QMainWindow):
     def loaded(self,catalog):
         self.catalog=catalog;self.status.setText(f'{catalog.count:,} resources indexed')
         self.log.appendPlainText(f'Opened {catalog.toc} — {catalog.count:,} resources')
-        self.fill_search()
+        if not self.catalog.characters(limit=1)[1]:self.kind.setCurrentIndex(1)
+        self.page=0;self.fill_search()
 
-    def search(self):
+    def search(self,*_):
+        self.search_timer.stop()
+        if self.catalog and not self.task:
+            self.page=0;self.fill_search()
+
+    def refresh_options(self,*_):
+        self.invalidate_plan()
         if self.catalog and not self.task:self.fill_search()
 
+    def change_page(self,delta):
+        if self.catalog and not self.task and self.page+delta>=0:
+            self.search_timer.stop();self.page+=delta;self.fill_search()
+
     def fill_search(self):
-        self.invalidate_plan()
-        entries,truncated=self.catalog.search(self.query.text(),self.kind.currentData())
-        self.result_entries=entries;self.results.setRowCount(len(entries))
-        for i,e in enumerate(entries):
-            row=self.catalog.inspect(e,self.mode.currentData(),self.bc1.isChecked())
-            values=(e.path,row['status'],', '.join(archive_name(p) for p in row['all_parts']),f"{row['raw_bytes']:,}")
-            for j,value in enumerate(values):
-                cell=item(value);cell.setToolTip(self.archive_tooltip(row));self.results.setItem(i,j,cell)
-        self.search_label.setText(f'{len(entries):,} results'+(' (limited; refine your search)' if truncated else '')+' — Ctrl/Shift to select multiple resources')
-        if entries:self.results.selectRow(0)
+        self.invalidate_plan();self.catalog.parts.clear()
+        mode=self.kind.currentData();text=self.query.text();offset=self.page*PAGE_SIZE
+        self.result_entries=[];self.result_groups=[]
+        self.results.setRowCount(0)
+        if mode=='characters':
+            groups,total=self.catalog.characters(text,offset,PAGE_SIZE)
+            self.result_groups=groups;self.has_next=offset+len(groups)<total
+            self.results.setHorizontalHeaderLabels(['Character','Models available','Native folder','Model count'])
+            self.results.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+            self.results.setRowCount(len(groups))
+            for i,group in enumerate(groups):
+                entries=[self.catalog.resolve(path)[0] for path in group['paths']]
+                ready=sum(self.catalog.inspect(e)['status']=='ready' for e in entries if e is not None)
+                values=(group['name'],f'{ready}/{len(entries)}',group['root'],len(entries))
+                for j,value in enumerate(values):
+                    cell=item(value);cell.setToolTip(group['root']+'\n'+'\n'.join(group['paths']));self.results.setItem(i,j,cell)
+            self.search_label.setText(f'{offset+1 if groups else 0}–{offset+len(groups)} of {total:,} characters · double-click to choose models')
+        else:
+            entries,self.has_next=self.catalog.search(text,'.mmb' if mode=='named_models' else mode,PAGE_SIZE,offset=offset,named_only=mode=='named_models')
+            self.result_entries=entries
+            self.results.setHorizontalHeaderLabels(['Resource path','Availability','All source archives','Raw size'])
+            self.results.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+            self.results.setRowCount(len(entries))
+            for i,e in enumerate(entries):
+                row=self.catalog.inspect(e,self.mode.currentData(),self.bc1.isChecked())
+                values=(e.path,row['status'],', '.join(archive_name(p) for p in row['all_parts']),f"{row['raw_bytes']:,}")
+                for j,value in enumerate(values):
+                    cell=item(value);cell.setToolTip(self.archive_tooltip(row));self.results.setItem(i,j,cell)
+            self.search_label.setText(f'Results {offset+1 if entries else 0}–{offset+len(entries)}'+(' · more available' if self.has_next else '')+' · Ctrl/Shift to select multiple')
+        if self.results.rowCount():self.results.selectRow(0)
+        self.set_idle()
+
+    def choose_character_models(self,group):
+        dialog=QDialog(self);dialog.setWindowTitle('Choose models — '+group['name']);dialog.resize(820,460)
+        layout=QVBoxLayout(dialog)
+        preferred=set(preferred_models(group['root'],group['paths']))
+        layout.addWidget(QLabel('Main realtime model and obvious hair/clothes are preselected.' if preferred else 'Choose the model variant you want. No unambiguous base model was found.'))
+        layout.addWidget(QLabel('Do not combine different costumes or shop variants unless you know their skeletons match.'))
+        choices=QListWidget();layout.addWidget(choices,1)
+        for path in group['paths']:
+            e,_=self.catalog.resolve(path);row=self.catalog.inspect(e)
+            entry=QListWidgetItem(PurePosixPath(path).name+'  —  '+row['status'])
+            entry.setData(Qt.ItemDataRole.UserRole,path)
+            entry.setFlags(entry.flags()|Qt.ItemFlag.ItemIsUserCheckable)
+            entry.setCheckState(Qt.CheckState.Checked if path in preferred else Qt.CheckState.Unchecked)
+            entry.setToolTip(self.archive_tooltip(row));choices.addItem(entry)
+        buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
+        ok=buttons.button(QDialogButtonBox.StandardButton.Ok);ok.setText('Review extraction')
+        def update(*_):
+            ok.setEnabled(any(choices.item(i).checkState()==Qt.CheckState.Checked for i in range(choices.count())))
+        choices.itemChanged.connect(update);update()
+        buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);layout.addWidget(buttons)
+        if dialog.exec()!=QDialog.DialogCode.Accepted:return []
+        return [choices.item(i).data(Qt.ItemDataRole.UserRole) for i in range(choices.count()) if choices.item(i).checkState()==Qt.CheckState.Checked]
 
     def build_plan(self):
         if not self.catalog or self.task:return
-        selected=[self.result_entries[i.row()].path for i in self.results.selectionModel().selectedRows()]
+        self.search_timer.stop()
+        indices=self.results.selectionModel().selectedRows()
+        if not indices:return
+        group_mode=self.kind.currentData()=='characters'
+        if group_mode:
+            selected=self.choose_character_models(self.result_groups[indices[0].row()])
+        else:selected=[self.result_entries[i.row()].path for i in indices]
         if not selected:return
         options=dict(related=self.related.isChecked(),animations=self.animations.isChecked(),mode=self.mode.currentData(),bc1=self.bc1.isChecked())
-        self.invalidate_plan()
+        self.invalidate_plan();self.group_plan=group_mode
         self.start(lambda p,c:self.catalog.plan(selected,progress=p,cancel=c,**options),self.show_plan)
 
     def show_plan(self,plan):
         self.plan_data=plan;rows=plan['rows'];self.plan_table.setRowCount(len(rows))
-        ready=0
+        ready=0;checked=0
+        selected=set(plan['selected'])
         for i,row in enumerate(rows):
             available=row['status']=='ready';ready+=available
+            recommended=available and (not self.group_plan or suffix(row['path']) not in ('.mmb','.bvm') or row['path'] in selected)
+            checked+=recommended
             cell=item('');cell.setFlags((cell.flags()|Qt.ItemFlag.ItemIsUserCheckable) if available else (cell.flags()&~Qt.ItemFlag.ItemIsEnabled))
-            cell.setCheckState(Qt.CheckState.Checked if available else Qt.CheckState.Unchecked);self.plan_table.setItem(i,0,cell)
+            cell.setCheckState(Qt.CheckState.Checked if recommended else Qt.CheckState.Unchecked);self.plan_table.setItem(i,0,cell)
             values=(row['path'],row['status'],', '.join(archive_name(p) for p in row['parts']) or 'Unknown',', '.join(archive_name(p) for p in row['missing_parts']),'; '.join(row['reasons']))
             for j,value in enumerate(values,1):
                 cell=item(value);cell.setToolTip(self.archive_tooltip(row)+'\n'+value);self.plan_table.setItem(i,j,cell)
-        self.plan_label.setText(f'{ready:,} ready / {len(rows):,} planned — unavailable files listed, not extracted')
+        self.plan_label.setText(f'{checked:,} preselected / {ready:,} available / {len(rows):,} planned'+(' · other model variants unchecked' if self.group_plan else ''))
         self.status.setText('Plan ready')
         for diagnostic in plan['diagnostics']:self.log.appendPlainText(diagnostic)
 
@@ -231,8 +309,11 @@ class Window(QMainWindow):
     def copy_selected_details(self):
         if not self.catalog or self.task:return
         self.catalog.parts.clear()
-        rows=[self.catalog.inspect(self.result_entries[i.row()],self.mode.currentData(),self.bc1.isChecked())
-              for i in self.results.selectionModel().selectedRows()]
+        indices=self.results.selectionModel().selectedRows()
+        if self.kind.currentData()=='characters':
+            entries=[self.catalog.resolve(path)[0] for i in indices for path in self.result_groups[i.row()]['paths']]
+        else:entries=[self.result_entries[i.row()] for i in indices]
+        rows=[self.catalog.inspect(e,self.mode.currentData(),self.bc1.isChecked()) for e in entries if e is not None]
         self.copy_archive_rows(rows,self.mode.currentData())
 
     def copy_plan_details(self):
