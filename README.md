@@ -43,7 +43,7 @@ Snowdrop Physics Source (.mphys) archives PHYS outer records and embedded Havok 
 
 ## Standalone SDF extractor
 
-Double-click `launch_extractor.cmd` on Windows (Python 3.10+; first launch installs Qt and the bundled Python decoder dependencies), or install `requirements-extractor.txt` and run `python sdf_browser.py`. Browse the TOC, search and select models, review related resources and missing parts, and extract to an ordinary directory. See [extractor workflow](docs/EXTRACTOR.md). Qt acceptance pending.
+Double-click `launch_extractor.cmd` on Windows (Python 3.10+; preferably 3.14+; first launch installs Qt Essentials and Pillow only, plus a Zstandard wheel on Python 3.10–3.13), or install `requirements-extractor.txt` and run `python sdf_browser.py`. Browse the TOC, search and select models, review related resources and missing parts, and extract to an ordinary directory. See [extractor workflow](docs/EXTRACTOR.md). Qt acceptance pending.
 
 ## Unified resource database
 

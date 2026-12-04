@@ -49,19 +49,33 @@ def unpack_entry(path, payload):
 
 
 class Decoder:
-    """Prefer a pip-installable decoder on Windows; keep existing libzstd fallback."""
+    """Use built-in Zstandard on Python 3.14+, then wheel or libzstd fallback."""
     def __init__(self):
         self.impl=None
+        self.stdlib=None
 
     def decode(self, data, size):
         if not 0 <= size <= 512*1024**2:
             raise ExtractError('chunk exceeds safety limit')
-        if self.impl is None:
+        if self.impl is None and self.stdlib is None:
             try:
-                import zstandard
-                self.impl=zstandard.ZstdDecompressor()
+                from compression import zstd
+                self.stdlib=zstd
             except ImportError:
-                self.impl=Zstd()
+                try:
+                    import zstandard
+                    self.impl=zstandard.ZstdDecompressor()
+                except ImportError:
+                    self.impl=Zstd()
+        if self.stdlib is not None:
+            try:
+                decoder=self.stdlib.ZstdDecompressor()
+                out=decoder.decompress(data,max_length=size+1)
+                if len(out)!=size or not decoder.eof or decoder.unused_data:
+                    raise ExtractError('Zstandard size mismatch or not exactly one complete frame')
+            except self.stdlib.ZstdError as exc:
+                raise ExtractError(str(exc)) from exc
+            return out
         if isinstance(self.impl,Zstd):
             return self.impl.decode(data,size)
         import zstandard

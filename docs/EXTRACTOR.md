@@ -1,6 +1,6 @@
 # Standalone Qt SDF extractor
 
-On Windows, double-click `launch_extractor.cmd` in the repository. Python 3.10+ is required; the first run creates a local virtual environment and installs PySide6, zstandard and Pillow. No Blender, separate SDF CLI or libzstd installation is required. On other platforms run `python -m pip install -r requirements-extractor.txt` and `python sdf_browser.py` in a virtual environment.
+On Windows, double-click `launch_extractor.cmd` in the repository. Python 3.10+ is required, preferably standard CPython 3.14 or newer. The launcher reuses its existing virtual environment, installs only PySide6-Essentials and Pillow, and uses Python's built-in `compression.zstd` on 3.14+. Python 3.10–3.13 use the zstandard binary wheel. No Qt Addons, WebEngine, PDF, native compiler, Blender, separate SDF CLI or libzstd installation is required. Setup removes obsolete Qt extras only from the extractor venv, disables pip's cache and version check, and never builds from source. Healthy launches do not run pip. On other platforms run `python -m pip install --only-binary=:all: -r requirements-extractor.txt` and `python sdf_browser.py` in a virtual environment.
 
 1. Browse to sdf.sdftoc. The adjacent directory is the default archive directory; choose another directory if needed and click Open / index SDF. Keep the original sdf-A-XXXX.sdfdata files together. Zip files must first be unpacked.
 2. Search a character name or model path. The default filter is MMB; other resources can be searched too. Ctrl/Shift-select models.
@@ -14,3 +14,7 @@ Limits: WEST v43 and previously supported codec 19/raw chunks and STF2 texture l
 ## Validation
 
 The headless catalogue and extraction backend passed a real 980,002-entry TOC test: selecting one Rayman body MMB discovered 143 candidates, extracted all 108 ready resources with zero failures, and verified their manifest hashes. Twelve textures passed all three export modes. See [validation report](../research/sdf_extractor_validation.md). Native Qt/Windows launch and Python zstandard acceptance still require a local run.
+
+## Launcher repair (0.49)
+
+For the reported Python 3.15 Windows setup failure, pull main and rerun the existing launcher. There is no need to delete the existing venv. The Python 3.15 run no longer attempts to install the third-party zstandard package. The previous failure was a source-wheel build attempt hitting a pip cache permission error. New setup tests and libzstd fallback regression pass locally; Windows/Python 3.15, the native Qt window and the stdlib/third-party decoder paths remain to be run on the user's machine. See `tests/test_extractor_setup.py` and `tests/test_extractor_decoder.py`.
