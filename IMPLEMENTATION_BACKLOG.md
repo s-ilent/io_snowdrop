@@ -17,7 +17,7 @@ Status: DONE = implemented and evidenced within stated scope; OPEN = actionable;
 | MMB-01 | DONE | Non-GPU index-only rigid skin | All eight affected models decode all LODs; 33 sections and 135 mesh-LODs checked. Teensie Ride exposes RIG-04. See research/mmb01_rigid_skin.md. |
 | MMB-02 | DONE | GPU index-only rigid skin | All three affected models decode all physical LODs and construct bind frames. Three sections, 12 mesh-LODs verified; see research/mmb02_gpu_rigid_skin.md. |
 | MMB-03 | DONE | Correct non-GPU physical LOD count and packed map field widths | All nine Teensie 03 sections decode all physical LODs and construct bind frames. 182 MMB24 headers verified; see research/mmb03_lod_header.md. |
-| MMB-04 | OPEN | Spikyhand MMB22 | Version-specific reader, all observed LODs. |
+| MMB-04 | DONE | MMB22 skeleton framing | Spikyhand body decodes all four physical LODs and constructs bind frames; see research/mmb04_version22.md. |
 | MMB-05 | OPEN | Squirrel MMB23 | Version-specific reader, all observed LODs. |
 | MMB-06 | PARTIAL | Six format IDs only (7,11,14,15,19,61); hardcoded semantics. No static/unskinned path, 32-bit indices, alternative primitive modes, zero UV channels, other weight encodings. Some are hypothetical until observed. | Inventory actual variants; decode observed formats and improve errors with file, mesh, LOD, offset, format and semantic. |
 | MMB-07 | PARTIAL | MMB-03 recovered packed map: eight nibbles, all map values either valid physical indices or 15 across 182 headers. Logical selection/15 sentinel meaning remains unimplemented; physical index clamped. | Interpret mapping, section availability and thresholds; implement correct selection. |
@@ -33,6 +33,8 @@ Post-MMB-01 corpus: 30/36 decode all LODs; 29/36 also construct bind frames. The
 Post-MMB-02 corpus: 33/36 decode all LODs; 32/36 also construct bind frames. All 116 previously decoded model-LOD combinations are field-for-field unchanged, including Teensie Ride geometry. Three parser failures (MMB-03/04/05) and one independent bind conflict (RIG-04) remain.
 
 Post-MMB-03 corpus: 34/36 decode all LODs; 33/36 construct bind frames. All 128 previously decoded model-LOD combinations are field-for-field unchanged. Three old truncated map values corrected. All 34 complete MMB24 models decode; MMB22/23 and RIG-04 remain.
+
+Post-MMB-04 corpus: 35/36 decode all LODs; 34/36 construct bind frames. All 133 previously decoded model-LOD combinations are field-for-field unchanged. MMB23 and RIG-04 remain.
 
 Original first-failure inventory:
 - MMB-01: Rabbit 01 msh_eyes_lowPoly; Rat 01 msh_eyes_lowPoly; Skeleton 01 msh_guitare; Skeleton 02 msh_armRight_lowpoly; Teensie King msh_kingDiamond; Princess msh_princessDiamond; Queen msh_queenDiamond1; Ride msh_prisonerClothes.
@@ -106,7 +108,7 @@ Other indexed resource categories have no complete supplied sample and are not s
 
 ## Release gates and execution order
 
-1. MMB-01/02/03 completed; next MMB-04, then MMB-05/06/13. Record actual attributes and downstream failures.
+1. MMB-01/02/03/04 completed; next MMB-05, then MMB-06/13. Record actual attributes and downstream failures.
 2. Account for ignored MMB fields (07–12), auxiliary transforms (RIG-01/02) and inline morph interpretation (MORPH-01). In parallel decode available BV2/Juice, then native associations.
 3. Material shader resources and texture-backed morphs as available. Validate actual textured import. Do not invent source data.
 4. Animation reader and Actions; other character resource links.

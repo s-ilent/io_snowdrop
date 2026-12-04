@@ -51,14 +51,14 @@ def attributes(descriptors):
     return attrs,tuple(widths)
 
 def headers(data):
-    r=Reader(data); require(bytes(r.take(4))==b'MMB\x18','expected MMB24')
+    r=Reader(data); magic=bytes(r.take(4)); require(magic in (b'MMB\x16',b'MMB\x18'),'expected MMB22 or MMB24'); version=magic[3]
     extent,opaque,n=r.read('3I'); require(16<=extent<=len(data) and n<=65535,'invalid header')
     bones=[]
     for i in range(n):
-        name=r.name(); matrix=r.read('16f'); parent,aux=r.read('hH')
+        name=r.name(); matrix=r.read('16f'); parent=r.one('h'); aux=65535 if version==22 else r.one('H')
         require(-1<=parent<i and all(map(math.isfinite,matrix)),'invalid skeleton')
         bones.append(Bone(name,matrix,parent,aux))
-    count=r.one('I'); auxiliary=bytes(r.take(count*48))
+    count=0 if version==22 else r.one('I'); auxiliary=bytes(r.take(count*48))
     require(sorted(b.auxiliary_index for b in bones if b.auxiliary_index!=65535)==list(range(count)),'invalid auxiliary mapping')
     hs=[]; spans=[]; count=r.one('I'); require(0<count<=4096,'invalid mesh count')
     for _ in range(count):
