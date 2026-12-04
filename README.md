@@ -23,7 +23,7 @@ Without a native graph, the built-in legacy preview reproduces the previous Raym
 
 ## Status
 
-The user-provided native v0.35 + fixes run passed neutral/affine Rayman, affine Teensie Ride and eight skeletal animation clips (503 samples, max vertex error 3.42e-5). Addon installation and individual baked FBX exports were also reported successful. Later native material, facial and source archive adapters are implemented but have not yet been accepted inside Blender. The most recent source-level tests are not a full native regression run.
+Native v0.49 (46db5e6): neutral and affine Rayman, affine Teensie Ride, facial drivers, all five source save/reopen gates and the resource database record import pass. See the [v0.49 acceptance record](research/local_validation_v049.md). Source records are written in bounded JSON lines because Blender's text write degrades quadratically with line length; a single compact line stalled real character imports. The earlier v0.35 + fixes run passed neutral/affine Rayman, Teensie Ride and eight skeletal animation clips (503 samples, max vertex error 3.42e-5), and the [v0.42 record](research/local_validation_v042.md) covers that revision. No CI.
 
 No CI. No game binaries committed. Preserve the original files and the master .blend; FBX is an interchange format, not the authoritative source archive.
 
