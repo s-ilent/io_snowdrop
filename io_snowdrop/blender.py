@@ -25,6 +25,15 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
     if native:mat['snowdrop_native_material']=json.dumps(native,allow_nan=False)
     raw_roles=('packed_normal','packed_material','iris_offset','hair_direction','hair_ao','native_height')
     native_roles=('native_normal','native_hair')
+    hair_uv=uv.outputs['UV']
+    if native and 'hair_surface' in native:
+        transform=roles.get('hair_uv_transform')
+        if transform is None:warnings.append(f'{mesh.name}: dynamic/unresolved native hair UV transform; preview uses UV0')
+        elif transform!=((1.,1.),(0.,0.)):
+            tiling,offset=transform
+            mul=tree.nodes.new('ShaderNodeVectorMath');mul.operation='MULTIPLY';mul.inputs[1].default_value=(*tiling,1.)
+            add=tree.nodes.new('ShaderNodeVectorMath');add.operation='ADD';add.inputs[1].default_value=(*offset,0.)
+            tree.links.new(hair_uv,mul.inputs[0]);tree.links.new(mul.outputs['Vector'],add.inputs[0]);hair_uv=add.outputs['Vector']
     for role,filename in roles.items():
         if role not in ('base_color','normal','roughness','metallic','hair_alpha',*raw_roles,*native_roles) and not role.startswith('source_texture_'): continue
         path=lookup.resolve(filename)
@@ -45,6 +54,7 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
             if len(mesh.uv_layers)>1:
                 uv2=tree.nodes.new('ShaderNodeUVMap');uv2.uv_map='UV1';tree.links.new(uv2.outputs['UV'],tex.inputs['Vector'])
             else:warnings.append(f'{mesh.name}: native hair AO requires second UV channel')
+        elif role in ('native_hair','hair_direction'):tree.links.new(hair_uv,tex.inputs['Vector'])
         else:tree.links.new(uv.outputs['UV'],tex.inputs['Vector'])
         if native and role in (*native_roles,'packed_material'):
             from .blender_native_material import native_nodes

@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.40.0 (experimental)
+# Snowdrop Blender Tools — v0.41.0 (experimental)
 
 Modern MMB22–24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
 
@@ -117,3 +117,5 @@ Optional native visuals graph import: extract the selected `.mcompoundnode` and 
 MORPH-03: **Native facial drivers (experimental)** optionally installs signed shape-key drivers on the Source pose rig using the selected native visuals graph. Enable morphs, affine rig mode and the native graph input. Requires direct root-child facial controls with matching rigid rests. Standard simple driver expressions read pose channels; no custom runtime script/handler. Candidate source XYZ Euler/radian and mirror selector conventions are not game-validated. Run the native gate in [facial driver research](research/morph03_facial_drivers.md). Default remains disabled.
 
 Native v0.35 acceptance (with local Codex fixes): 117 standalone tests, neutral/affine Rayman, affine Teensie Ride and eight animation clips pass. See [native validation report](research/local_validation_v035.md). Longer axis-aligned rest bones and rest/tangent gates carried forward; newer adapters require retesting. Eye height-map POM routes and scalar reference now exposed (`eye_surface`); not yet converted into Blender material nodes. See [eye surface research](research/eye_surface.md).
+
+MAT-04: native hair graph tracing retains both local histogram compounds, strand-direction AG sampling (Z=0), UV transforms and separate AO UV set. Static hair UV transforms are converted to Blender convention; dynamic links are explicitly unresolved. Hair histogram bias and compact scalar encoding are not established; no guessed hair BRDF replacement. See [hair surface research](research/hair_surface.md). Local add-on and FBX round-trip report (v0.35-era): [FBX validation](research/local_fbx_validation.md). Native .blend remains authoritative; export one baked Action at a time. Facial drivers require separate bake/round-trip validation.

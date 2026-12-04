@@ -110,7 +110,7 @@ def pbr_channels(root, labels):
 
 def load_materials(path):
     """Read explicit visuals compound and matching adjacent shadergraph files."""
-    path=Path(path);raw=path.read_bytes();root=decode(raw).root;maps={};hashes={};channels={};eyes={}
+    path=Path(path);raw=path.read_bytes();root=decode(raw).root;maps={};hashes={};channels={};eyes={};hair={}
     for shader in shader_paths(root):
         name=PurePosixPath(shader).with_suffix('.mshadergraph').name
         candidate=path.parent/name
@@ -119,12 +119,15 @@ def load_materials(path):
         channels[shader]=pbr_channels(sg,maps[shader])
         from .eye_surface import eye_routes
         eyes[shader]=eye_routes(sg,maps[shader])
+        from .hair_surface import hair_routes
+        hair[shader]=hair_routes(sg,maps[shader])
         hashes[shader]=hashlib.sha256(payload).hexdigest()
     rows=material_records(root,maps)
     for row in rows:
         row['visuals_sha256']=hashlib.sha256(raw).hexdigest();row['shadergraph_sha256']=hashes[row['shader']]
         row['dry_pbr_channels']=channels[row['shader']]
         if eyes[row['shader']] is not None:row['eye_surface']=eyes[row['shader']]
+        if hair[row['shader']] is not None:row['hair_surface']=hair[row['shader']]
     return rows
 
 
@@ -140,6 +143,11 @@ def roles_for(record):
             color=struct.unpack('<3f',struct.pack('<3I',*v['words']))
             require(all(math.isfinite(x) and x>=0 for x in color),'invalid hair color')
             roles['hair_root' if pin['name']=='Hair Color Root' else 'hair_tip']=list(color)+[1.]
+    if 'hair_surface' in record:
+        from .hair_surface import float2_pin, blender_uv_transform
+        tiling=float2_pin(record,'Tiling');offset=float2_pin(record,'Offset')
+        if tiling is not None and offset is not None:
+            roles['hair_uv_transform']=blender_uv_transform(tiling,offset)
     return roles
 
 
