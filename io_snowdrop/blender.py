@@ -180,8 +180,9 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                     corrected=blender_uv(uv)
                     layer=mesh.uv_layers.new(name=f'UV{i}')
                     layer.data.foreach_set('uv',[v for loop in mesh.loops for v in corrected[loop.vertex_index]])
-                mesh.uv_layers.active=mesh.uv_layers['UV0']
-                mesh.uv_layers['UV0'].active_render=True
+                if m.uv_layers:
+                    mesh.uv_layers.active=mesh.uv_layers['UV0']
+                    mesh.uv_layers['UV0'].active_render=True
                 for poly in mesh.polygons:poly.use_smooth=True
                 mesh.normals_split_custom_set_from_vertices([axis@Vector(v) for v in m.normals])
                 tangents=[blender_tangent(t,raw_axes) for t in m.tangents]
@@ -201,7 +202,10 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                     for name,deltas in m.morphs.items():
                         key=obj.shape_key_add(name=name,from_mix=False);key.data.foreach_set('co',[v for p,d in zip(positions,deltas) for v in p+axis@Vector(d)])
                     obj['snowdrop_morph_mode']='Experimental direct half4 XYZ delta; corrective driver graph not reconstructed'
-                mod=obj.modifiers.new('Snowdrop skin','ARMATURE');mod.object=rig;mod.use_deform_preserve_volume=False
+                if m.palette:
+                    mod=obj.modifiers.new('Snowdrop skin','ARMATURE');mod.object=rig;mod.use_deform_preserve_volume=False
+                else:
+                    obj['snowdrop_static_geometry']=True
                 mesh.materials.append(material_for(m,lookup,section.roles,materials,images,warnings,image_cache,pack_textures))
                 if native_graph:
                     native=section.roles.get('native_material')

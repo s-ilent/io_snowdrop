@@ -149,5 +149,8 @@ def skin_positions(mesh, globals_, morph_weights=None):
     for vi,(p,weights) in enumerate(zip(mesh.positions,mesh.weights)):
         point=tuple(p[k]+sum(mesh.morphs[name][vi][k]*w for name,w in morph_weights.items()) for k in range(3))
         require(all(i in matrices for i,_ in weights),'weight outside mesh palette')
+        if not mesh.palette:
+            require(not weights,'unexpected static skin weights')
+            result.append(point);continue
         result.append(tuple(sum(w*(sum(matrices[i][k][j]*point[j] for j in range(3))+matrices[i][k][3]) for i,w in weights) for k in range(3)))
     return result

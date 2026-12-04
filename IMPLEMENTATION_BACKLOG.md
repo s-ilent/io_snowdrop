@@ -165,3 +165,7 @@ First usable character release requires all observed character mesh variants in 
 ## v0.49: unified selected-resource database
 
 Persistent shared SQLite store, decoder dispatch, content deduplication, resource identities and candidate edges, optional default-on Qt extraction integration and read-only Blender source record import. Four isolated tests and mixed-format corpus checks pass. Full regression, current MMB integration and native Qt/Blender gate pending. Next: persistent/full TOC-backed catalogue, database resource browser and direct native model/material conversion consumers. LODs deferred.
+
+## Mesh-loading gap follow-up
+
+Header census expanded to 569 available first chunks (533 incomplete). Implemented observed unskinned layout word and meshlet flag framing, static empty weights, non-GPU 32-bit indices, float2 UV format8/zero scale and UV-less non-GPU sections; Blender skips armature modifier for static and UV0 activation when absent. Existing all-LOD import remains deferred. Three new helper tests pass, independent primary audit 3431/3436 (five format6 unsupported). Exact current parser/Blender regression and full new-variant samples still pending. Next: inspect static multi-color layout and format5/6; MMB20; remaining flag/header variants; static placement via graph data; broaden full corpus via parts 233 and 239–244. See research/mesh_loading_gaps_v050.md.

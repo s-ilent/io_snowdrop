@@ -20,15 +20,15 @@ def layout_report(data, header_ranges, meshes, properties, extent, opaque):
     for h in meshes:
         for j,(p,q) in enumerate(h['lods']):
             n,ni,index_base,s0,s1,si,start,size,metric=p
-            label=f'{h["name"]} LOD {j}'
+            label=f'{h["name"]} LOD {j}'; index_width=h.get('index_width',2)
             s0_bytes=0 if h['gpu'] else n*h['strides'][0]
             s1_bytes=n*h['strides'][1]
             add(start,start+s0_bytes,label+' primary vertex stream 0','decoded')
             padding(start+s0_bytes,start+s1-s0,label+' stream 0 padding')
             add(start+s1-s0,start+s1-s0+s1_bytes,label+' primary vertex stream 1','decoded')
             padding(start+s1-s0+s1_bytes,start+si-s0,label+' stream 1 padding')
-            add(start+si-s0,start+si-s0+ni*2,label+' primary triangles','decoded')
-            padding(start+si-s0+ni*2,start+size,label+' index padding')
+            add(start+si-s0,start+si-s0+ni*index_width,label+' primary triangles','decoded')
+            padding(start+si-s0+ni*index_width,start+size,label+' index padding')
             if h['gpu']:
                 add(q[1],q[1]+q[2],label+' GPU UV/triangle adjacency','decoded')
                 add(q[4],q[4]+q[5],label+' GPU deformation input','decoded')
@@ -37,7 +37,7 @@ def layout_report(data, header_ranges, meshes, properties, extent, opaque):
                 add(offset,offset+count*16,label+' meshlet descriptors','decoded')
                 add(offset+count*16,offset+count*32,label+' meshlet additional descriptors','unresolved')
                 add(offset+count*32,offset+q[-1],label+' meshlet vertex/index streams','decoded')
-            records.append(dict(mesh=h['name'],lod=j,aggregate_index_base=index_base,index_base_matches=index_base*2==si,lod_metric=struct.unpack('<f',struct.pack('<I',metric))[0]))
+            records.append(dict(mesh=h['name'],lod=j,aggregate_index_base=index_base,index_base_matches=index_base*index_width==si,lod_metric=struct.unpack('<f',struct.pack('<I',metric))[0]))
     ranges.sort(key=lambda x:x['start']);complete=[];pos=0
     for r in ranges:
         require(r['start']>=pos,'overlapping layout ranges')
