@@ -90,6 +90,12 @@ def discover(root_key, root_path, resolve, *, max_documents=512,
         row.update(status='decoded', root_word=doc.root_word, flagged_count=doc.flagged_count,
                    word_count=doc.word_count, strings=[{'text': s.text, 'flag': s.flag} for s in doc.strings],
                    records=[{'index': i, 'tag': r.tag, 'words': list(r.words)} for i,r in enumerate(doc.records,3)])
+        if PurePosixPath(key).suffix.lower() in ('.manimsys','.manimsubsys'):
+            from .animation_system import index
+            try:
+                row['animation_graph']=index(doc)
+            except FormatError as exc:
+                row['animation_graph_diagnostic']=str(exc)
         for ref in candidates(doc):
             target = ref['path']
             links = [(target, 'dictionary_candidate')]

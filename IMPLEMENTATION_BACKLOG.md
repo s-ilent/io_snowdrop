@@ -152,3 +152,7 @@ First usable character release requires all observed character mesh variants in 
 
 - DOC-02: observed Juice metadata dialect implemented, 29,714 extracted entries / 159 distinct payloads all structurally decoded and exact bytes retained. Source-only Blender importer and corpus audit tool. Fruit schema loading and other Juice dialects are open. 161 PhysFileDescription records refer to 141 distinct .mphys paths; 134 paths differ from indexed case only. Preserve spelling; explicit collision-checked casefold resolution is future work. Two referenced Fruit schemas indexed in parts 22 and 40. Next ANIM-04, then PHY-01. Candidate native gate pending; no LOD changes.
 - User-provided Codex native v0.42 acceptance at e93cd76: 143/143 standalone, smoke, neutral, affine Rayman/Teensie, acting_angry Action and facial gate passed (42 slots, driver 1.1e-7, vertex 8.1e-7). This is a new accepted baseline, not a gate for v0.43–0.46. See research/local_validation_v042.md.
+
+## v0.47 candidate: animation-system source ingestion
+
+- ANIM-04: structural decoding and source indexing complete for available 307 .manimsys, 68 .manimsubsys and 1,775 .serveranim resources. Source import and graph traversal index implemented; all bytes preserved. MotionDB, state/transition semantics, channel events, clip association and runtime behavior remain open. Four isolated regression tests and real corpus pass; native gate and full repository regression pending. Next PHY-01. LODs remain deferred.
