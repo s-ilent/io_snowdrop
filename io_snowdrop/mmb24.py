@@ -126,7 +126,7 @@ def property_blocks(data, start, end, meshes):
     return report
 
 
-def headers(data, *, properties=None, layout=None):
+def headers(data, *, properties=None, layout=None, source_fields=False):
     r=Reader(data); magic=bytes(r.take(4)); require(magic in (b'MMB\x16',b'MMB\x17',b'MMB\x18'),'expected MMB22, MMB23 or MMB24'); version=magic[3]
     extent,opaque,n=r.read('3I'); require(16<=extent<=len(data) and n<=65535,'invalid header')
     ranges=[]
@@ -228,7 +228,7 @@ def headers(data, *, properties=None, layout=None):
                 require(s1-s0>=nv*strides[0] and si-s1>=nv*strides[1] and size>=si-s0+ni*2,'primary layout mismatch')
                 if q: r.span(q[-2],q[-1]); spans.append((q[-2],q[-2]+q[-1]))
         hs.append(dict(name=name,bounds=bounds,palette=palette,attrs=attrs,source=source,strides=strides,source_stride=sw[0],scales=scales,lods=lods,names=names,gpu=gpu,lodmap=lodmap,word=word,optional=optval,post=post))
-        if layout is not None: hs[-1]['header_fields']=dict(flag=flag,gpu_extra=extra if gpu else None,unknown_floats=af,tail=tail)
+        if layout is not None or source_fields: hs[-1]['header_fields']=dict(flag=flag,gpu_extra=extra if gpu else None,unknown_floats=af,tail=tail)
     end=r.pos; spans.sort(); require(all(a>=end and (i==0 or a>=spans[i-1][1]) for i,(a,b) in enumerate(spans)),'overlapping geometry ranges')
     report=property_blocks(data,end,spans[0][0],hs)
     for h,section in zip(hs,report['sections']):
@@ -239,16 +239,16 @@ def headers(data, *, properties=None, layout=None):
         layout.update(layout_report(data,ranges,hs,report,extent,opaque))
     return bones,auxiliary,hs
 
-def decode(data,lod=0, *, source_name=None, lod_mode='physical', selection=None):
+def decode(data,lod=0, *, source_name=None, lod_mode='physical', selection=None, source=None):
     """Decode a selected level; optionally collect section/record mapping, including omissions."""
     try:
-        return _decode(data,lod,lod_mode,selection)
+        return _decode(data,lod,lod_mode,selection,source)
     except FormatError as exc:
         if source_name is None: raise
         raise FormatError(f'{source_name}: {lod_mode} LOD {lod}: {exc}') from exc
 
-def _decode(data,lod,lod_mode,selection):
-    bones,aux,hs=headers(data); plan=lod_plan(hs,lod,lod_mode); out=[]
+def _decode(data,lod,lod_mode,selection,source_snapshot=None):
+    bones,aux,hs=headers(data,source_fields=source_snapshot is not None); plan=lod_plan(hs,lod,lod_mode); out=[]
     for h,j in zip(hs,plan):
         if j is None: continue  # Unmapped logical level, never clamp to another record.
         p,q=h['lods'][j]
@@ -305,4 +305,7 @@ def _decode(data,lod,lod_mode,selection):
     if selection is not None:
         selection.extend({'mesh':h['name'],'physical_lod':j,'packed_map':h['lodmap']}
                          for h,j in zip(hs,plan))
+    if source_snapshot is not None:
+        from .model_source import snapshot
+        source_snapshot.update(snapshot(data,bones,aux,hs,plan,out,lod=lod,lod_mode=lod_mode))
     return bones,aux,out

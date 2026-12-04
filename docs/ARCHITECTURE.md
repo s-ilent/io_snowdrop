@@ -29,3 +29,7 @@ The graph-to-material converter still recognizes observed shader families and op
 ## Acceptance
 
 Add source fixtures/tests for format changes, preserve earlier geometry/weight/timing invariants, check native evaluation with existing Blender gates. Do not modify parser or tolerances merely to make a preview pass. Record test scope, revision, input hashes, measured errors and failures. No CI or proprietary asset commits.
+
+## Selected-model persistence (v0.43 candidate)
+
+`decode(..., source={})` optionally fills a `snowdrop.mmb.source/1` snapshot without changing the returned bones, auxiliary bytes or meshes. The snapshot retains file-local identity, source SHA-256, skeleton and auxiliary records, section indices, descriptors and header fields, selected source-space geometry and exact base64 pregeometry and selected primary/secondary spans. Duplicate names are distinguished by section ordinal and input file; capture precedes assembly, deduplication, axis/rig conversion and optional morph creation. Other LOD payloads are explicitly deferred; header counts/maps remain. It is not a complete raw-file archive. Unsupported models still fail decoding; do not claim successful source persistence for them. The Blender adapter links one fake-user Text per input via collection JSON property `snowdrop_source_model_texts`; existing cleanup owns these texts. Source JSON is intentionally inspectable rather than compact; real fixture snapshots total about 22 MB prior to blend compression (older parser measurement). Native save/reopen and resource impact are pending.

@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.42.0 (experimental)
+# Snowdrop Blender Tools — v0.43.0 candidate (experimental)
 
 A source-driven character importer for the observed modern Snowdrop MMB22–24 formats, developed against Rayman Legend Untold. The addon imports extracted assets; no game assets are distributed.
 
@@ -28,3 +28,5 @@ The user-provided native v0.35 + fixes run passed neutral/affine Rayman, affine 
 No CI. No game binaries committed. Preserve the original files and the master .blend; FBX is an interchange format, not the authoritative source archive.
 
 Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive references. The modern importer is independently implemented.
+
+Selected-LOD MMB source snapshots are now written per input file, before deduplication or Blender transforms. All-LOD ingestion is explicitly deferred. Native save/reopen acceptance pending.

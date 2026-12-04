@@ -70,10 +70,11 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
 
 
 def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True):
-    decoded=[]; lod_selection=[]
+    decoded=[]; lod_selection=[]; model_sources=[]
     for p in paths:
-        p=Path(p); selection=[]
-        decoded.append((p,*decode(p.read_bytes(),lod,source_name=str(p),lod_mode=lod_mode,selection=selection)))
+        p=Path(p); selection=[]; source={}
+        decoded.append((p,*decode(p.read_bytes(),lod,source_name=str(p),lod_mode=lod_mode,selection=selection,source=source)))
+        model_sources.append((p,source))
         lod_selection.append({'path':str(p),'sections':selection})
     bones=shared_skeleton(decoded)
     all_meshes=[m for _,_,_,meshes in decoded for m in meshes]
@@ -216,6 +217,13 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
             txt=bpy.data.texts.new(col.name+' | BV2 source.json');texts.append(txt)
             txt.write(json.dumps(source_documents.snapshot(),ensure_ascii=False,allow_nan=False,separators=(',',':')))
             txt.use_fake_user=True;col['snowdrop_source_document_text']=txt.name
+        model_texts=[]
+        for p,source in model_sources:
+            txt=bpy.data.texts.new(p.name+' | MMB source.json');texts.append(txt)
+            txt.write(json.dumps(source,ensure_ascii=False,allow_nan=False,separators=(',',':')))
+            txt.use_fake_user=True
+            model_texts.append({'path':str(p),'text':txt.name,'sha256':source['sha256']})
+        col['snowdrop_source_model_texts']=json.dumps(model_texts,ensure_ascii=False)
         col['snowdrop_preview_profile']=str(preview_profile) if preview_profile else 'legacy' if profile else 'none'
         col['source_lod_mode']=lod_mode;col['source_requested_lod']=lod
         col['source_lod_selection']=json.dumps(lod_selection)

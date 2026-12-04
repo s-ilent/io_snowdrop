@@ -134,3 +134,8 @@ First usable character release requires all observed character mesh variants in 
 - Implemented indexed BV2 snapshots and data-driven preview profile; facial association independent of shader conversion. Actual default visuals preserve all 312 inputs and 42 shape bindings even when five shadergraphs are absent. Native Blender save/reopen acceptance pending.
 - Next: extend persistent source records to all MMB LODs and ANIM payloads, resolve recursive external graph dependencies and compact BV2 scalar semantics, then consume verified source data in material/driver adapters. Do not mistake source coverage for runtime conversion support.
 - Current contracts: [architecture](docs/ARCHITECTURE.md), [formats](docs/FORMATS.md), [workflow](docs/WORKFLOW.md), [evidence](research/source_first_v042.md).
+
+## v0.43 candidate: selected source records, LOD deferral
+
+- Selected model source snapshot and Blender adapter implemented; no all-LOD geometry ingestion, no new LOD selector or runtime policy. Preserve original header references without copying unselected geometry. Next source archive target: ANIM, then recursive graph dependencies. Full current parser and native regression pending.
+- MORPH-02: parts 71 and 318 recovered. All 4 specialized Rayman morph shaders extracted as readable source. UV1 indexes a texel column, morph ordinal is row, alpha gates signed RGB displacement with X reflection. Parts 324/450 still required for actual texture data. See research/texture_morph_shader_evidence.md.
