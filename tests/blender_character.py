@@ -93,6 +93,13 @@ def gate(args, report):
                 a=obj.data.uv_layers[f'UV{i}'].data[loop.index].uv
                 u,v=uv[loop.vertex_index];b=(u,1-v);uv_error=max(uv_error,abs(a.x-b[0]),abs(a.y-b[1]))
         row['uv_error']=uv_error;assert uv_error<1e-5,row
+        tangent=obj.data.attributes['snowdrop_tangent'];sign=obj.data.attributes['snowdrop_bitangent_sign']
+        assert tangent.domain=='POINT' and sign.domain=='POINT'
+        assert len(tangent.data)==len(src.tangents)==len(sign.data)
+        tangent_error=max((max(abs(a-b) for a,b in zip(item.vector,(x,-z,y))) for item,(x,y,z,w) in zip(tangent.data,src.tangents)),default=0.)
+        sign_error=max((abs(item.value+t[3]) for item,t in zip(sign.data,src.tangents)),default=0.)
+        row['tangent_error']=tangent_error;row['bitangent_sign_error']=sign_error
+        assert max(tangent_error,sign_error)<1e-6,row
         assert obj.data.uv_layers.active.name=='UV0' and obj.data.uv_layers['UV0'].active_render
         assert all(n.uv_map=='UV0' for n in obj.data.materials[0].node_tree.nodes if n.type=='UVMAP')
         row['image_nodes']=[n.image.name for n in obj.data.materials[0].node_tree.nodes if n.type=='TEX_IMAGE' and n.image]

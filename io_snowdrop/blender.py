@@ -103,15 +103,13 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         arm=bpy.data.armatures.new(col.name+'_Rig');arms.append(arm);rig=bpy.data.objects.new(arm.name,arm);objects.append(rig);col.objects.link(rig);rig.show_in_front=True;arm.display_type='STICK'
         for obj in selected: obj.select_set(False)
         rig.select_set(True);context.view_layer.objects.active=rig;bpy.ops.object.mode_set(mode='EDIT')
-        children=[[] for _ in parents]
-        for i,p in enumerate(parents):
-            if p>=0:children[p].append(i)
         edits=[]
         for i,m in enumerate(mats):
             e=arm.edit_bones.new(rig_names[i]);edits.append(e); require(e.name==rig_names[i],'bone name collision')
-            d=[(mats[j].translation-m.translation).length for j in children[i]]
-            if parents[i]>=0:d.append((mats[parents[i]].translation-m.translation).length)
-            e.head=m.translation;e.tail=e.head+Vector((0,.05,0));e.matrix=m;e.length=max(.002,min((x for x in d if x>1e-6),default=.05))
+            # Blender stores head/tail in float32 and reconstructs the rest axis.
+            # A 2 mm display bone loses orientation at ordinary character offsets.
+            # Use the longer axis-aligned display length measured by the native gate.
+            e.head=m.translation;e.tail=e.head+m.to_3x3()@Vector((0,.05,0));e.matrix=m;e.length=.05
         for i,p in enumerate(parents):
             if p>=0:edits[i].parent=edits[p]
         bpy.ops.object.mode_set(mode='OBJECT')

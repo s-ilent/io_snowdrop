@@ -110,18 +110,21 @@ def pbr_channels(root, labels):
 
 def load_materials(path):
     """Read explicit visuals compound and matching adjacent shadergraph files."""
-    path=Path(path);raw=path.read_bytes();root=decode(raw).root;maps={};hashes={};channels={}
+    path=Path(path);raw=path.read_bytes();root=decode(raw).root;maps={};hashes={};channels={};eyes={}
     for shader in shader_paths(root):
         name=PurePosixPath(shader).with_suffix('.mshadergraph').name
         candidate=path.parent/name
         require(candidate.is_file(),'missing shader graph '+name)
         payload=candidate.read_bytes();sg=decode(payload).root;maps[shader]=shader_inputs(sg)
         channels[shader]=pbr_channels(sg,maps[shader])
+        from .eye_surface import eye_routes
+        eyes[shader]=eye_routes(sg,maps[shader])
         hashes[shader]=hashlib.sha256(payload).hexdigest()
     rows=material_records(root,maps)
     for row in rows:
         row['visuals_sha256']=hashlib.sha256(raw).hexdigest();row['shadergraph_sha256']=hashes[row['shader']]
         row['dry_pbr_channels']=channels[row['shader']]
+        if eyes[row['shader']] is not None:row['eye_surface']=eyes[row['shader']]
     return rows
 
 

@@ -6,17 +6,29 @@ import bpy
 from mathutils import Matrix,Vector
 from io_snowdrop.blender import import_models
 from io_snowdrop.mmb24 import decode
-from io_snowdrop.rig import source_globals,skin_positions
+from io_snowdrop.rig import source_globals,skin_positions,names_for,shared_skeleton
+from io_snowdrop.affine_rig import build_plan
+import numpy as np
 
 paths=[Path(p) for p in sys.argv[sys.argv.index('--')+1:]]
 assert paths,'supply at least one MMB'
 bpy.ops.wm.read_factory_settings(use_empty=True)
 col,rig,_=import_models(bpy.context,paths,rig_mode='affine')
-source={}
+source={};decoded=[]
 for p in paths:
-    bones,_,meshes=decode(p.read_bytes())
+    bones,aux,meshes=decode(p.read_bytes(),lod_mode='logical')
+    decoded.append((p,bones,aux,meshes))
     for m in meshes:source[str(p),m.name]=m,source_globals(bones)
 axis=Matrix(((1,0,0),(0,0,-1),(0,1,0)))
+bones=shared_skeleton(decoded)
+nodes,_,_=build_plan(bones,[m for _,_,_,ms in decoded for m in ms],names_for(bones))
+basis=axis.to_4x4();errors=[]
+for n in nodes:
+    expected=basis@Matrix(n.rest.tolist())@basis.inverted()
+    actual=rig.data.bones[n.name].matrix_local
+    errors.append(max(abs(actual[i][j]-expected[i][j]) for i in range(4) for j in range(4)))
+assert max(errors)<1e-4 and np.quantile(errors,.99)<2e-5,(max(errors),np.quantile(errors,.99))
+print('REST FIDELITY PASS',max(errors),np.quantile(errors,.99))
 def check(offset):
     bpy.context.view_layer.update();dg=bpy.context.evaluated_depsgraph_get()
     count=0;worst=0.
