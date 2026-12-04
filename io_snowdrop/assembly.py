@@ -10,9 +10,15 @@ def material_roles(mesh, model, mapping):
         if key in mapping:
             return mapping[key]
     if 'rayman_01' in model:
-        base={'msh_clothes':'rayman_clothes','msh_head':'raymanbody'}.get(mesh.name)
-        if base:
-            return {'base_color':base+'_d.dds'}
+        if mesh.name in ('msh_clothes', 'msh_head', 'msh_teeth_up', 'msh_teeth_dn', 'msh_tongue', 'msh_eyeball'):
+            base='rayman_clothes' if mesh.name=='msh_clothes' else 'raymanbody'
+            roles={'base_color':base+'_d.dds','packed_normal':base+'_n.dds','packed_material':base+'_m.dds'}
+            if mesh.name=='msh_eyeball': roles['iris_offset']='raymanbody_irisoffset.dds'
+            return roles
+        if mesh.name in ('msh_hair','msh_hair_helico','msh_eyebrows'):
+            # Approximate preview, not the original Snowdrop hair shader.
+            return {'base_tint':[0.52,0.25,0.035,1.0] if mesh.name!='msh_eyebrows' else [0.12,0.045,0.015,1.0],
+                    'hair_alpha':'rayman_01_hair_m.dds','packed_normal':'rayman_01_hair_n.dds'}
     return {}
 
 

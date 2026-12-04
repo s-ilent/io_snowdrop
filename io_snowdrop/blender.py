@@ -14,8 +14,18 @@ def material_for(mesh, root, roles, created, images, warnings):
     mat=bpy.data.materials.new(mesh.name); created.append(mat); mat.use_nodes=True
     shader=next(n for n in mat.node_tree.nodes if n.type=='BSDF_PRINCIPLED')
     shader.inputs['Roughness'].default_value=.5
+    tree=mat.node_tree
+    if 'base_tint' in roles:
+        tint=roles['base_tint']
+        require(isinstance(tint,list) and len(tint)==4 and all(isinstance(v,(float,int)) and 0<=v<=1 for v in tint),'invalid base_tint')
+        shader.inputs['Base Color'].default_value=tint
+    uv=tree.nodes.new('ShaderNodeUVMap');uv.uv_map='UV0';uv.location=(-1000,0)
+    # Keep the exact source UV layer; convert the top-down V at sampling time.
+    flip=tree.nodes.new('ShaderNodeVectorMath');flip.operation='MULTIPLY_ADD';flip.label='Source UV (top-down V)';flip.location=(-800,0)
+    flip.inputs[1].default_value=(1,-1,1);flip.inputs[2].default_value=(0,1,0);tree.links.new(uv.outputs['UV'],flip.inputs[0])
+    raw_roles=('packed_normal','packed_material','iris_offset')
     for role,filename in roles.items():
-        if role not in ('base_color','normal','roughness','metallic'): continue
+        if role not in ('base_color','normal','roughness','metallic','hair_alpha',*raw_roles): continue
         candidate=(root/filename).resolve()
         if not candidate.is_relative_to(root.resolve()): raise FormatError('material path outside texture root')
         matches=[candidate] if candidate.is_file() else [x for x in root.rglob(Path(filename).name) if x.is_file()]
@@ -27,9 +37,14 @@ def material_for(mesh, root, roles, created, images, warnings):
         try: image=bpy.data.images.load(str(matches[0]),check_existing=False)
         except RuntimeError as exc: warnings.append(str(exc));continue
         images.append(image); image.colorspace_settings.name='sRGB' if role=='base_color' else 'Non-Color'
-        tree=mat.node_tree; tex=tree.nodes.new('ShaderNodeTexImage');tex.image=image;tex.label=role
-        uv=tree.nodes.new('ShaderNodeUVMap');uv.uv_map='UV0';tree.links.new(uv.outputs['UV'],tex.inputs['Vector'])
-        if role=='normal':
+        if role!='base_color': image.alpha_mode='CHANNEL_PACKED'
+        tex=tree.nodes.new('ShaderNodeTexImage');tex.image=image;tex.label=role;tex.location=(-550,-300*len([n for n in tree.nodes if n.type=='TEX_IMAGE']))
+        tree.links.new(flip.outputs['Vector'],tex.inputs['Vector'])
+        if role in raw_roles: continue
+        if role=='hair_alpha':
+            tree.links.new(tex.outputs['Alpha'],shader.inputs['Alpha']);mat.surface_render_method='DITHERED'
+            mat['snowdrop_hair_preview']='Provisional alpha mask and tint; original hair shader not reconstructed'
+        elif role=='normal':
             norm=tree.nodes.new('ShaderNodeNormalMap');norm.uv_map='UV0';tree.links.new(tex.outputs['Color'],norm.inputs['Color']);tree.links.new(norm.outputs['Normal'],shader.inputs['Normal'])
         else:tree.links.new(tex.outputs['Color'],shader.inputs[{'base_color':'Base Color','roughness':'Roughness','metallic':'Metallic'}[role]])
     return mat

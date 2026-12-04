@@ -37,5 +37,20 @@ class AssemblyTests(unittest.TestCase):
 
     def test_empty_override(self):
         mesh=self.decoded[0][3][0];mesh.name='msh_head'
-        self.assertEqual(material_roles(mesh,'chr_rayman_01',{}),{'base_color':'raymanbody_d.dds'})
+        self.assertEqual(material_roles(mesh,'chr_rayman_01',{})['base_color'],'raymanbody_d.dds')
         self.assertEqual(material_roles(mesh,'chr_rayman_01',{'msh_head':{}}),{})
+
+    def test_face_atlas(self):
+        mesh=self.decoded[0][3][0]
+        for name in ('msh_teeth_up','msh_teeth_dn','msh_tongue','msh_eyeball'):
+            mesh.name=name; roles=material_roles(mesh,'chr_rayman_01',{})
+            self.assertEqual(roles['base_color'],'raymanbody_d.dds')
+            self.assertNotIn('normal',roles)
+        self.assertEqual(roles['iris_offset'],'raymanbody_irisoffset.dds')
+
+    def test_hair_preview(self):
+        mesh=self.decoded[0][3][0];mesh.name='msh_hair'
+        roles=material_roles(mesh,'chr_rayman_01',{})
+        self.assertEqual(roles['hair_alpha'],'rayman_01_hair_m.dds')
+        self.assertNotIn('base_color',roles)
+        self.assertEqual(len(roles['base_tint']),4)
