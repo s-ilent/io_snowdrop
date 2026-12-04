@@ -169,3 +169,7 @@ Persistent shared SQLite store, decoder dispatch, content deduplication, resourc
 ## Mesh-loading gap follow-up
 
 Header census expanded to 569 available first chunks (533 incomplete). Implemented observed unskinned layout word and meshlet flag framing, static empty weights, non-GPU 32-bit indices, float2 UV format8/zero scale and UV-less non-GPU sections; Blender skips armature modifier for static and UV0 activation when absent. Existing all-LOD import remains deferred. Three new helper tests pass, independent primary audit 3431/3436 (five format6 unsupported). Exact current parser/Blender regression and full new-variant samples still pending. Next: inspect static multi-color layout and format5/6; MMB20; remaining flag/header variants; static placement via graph data; broaden full corpus via parts 233 and 239–244. See research/mesh_loading_gaps_v050.md.
+
+## Barbara sample follow-up (v0.50)
+
+Five complete MMB24 files supplied. Fixed observed GPU cloth flags1/2/6 and flag0 skinned meshlet layout; 82 physical records verified in isolated geometry reader. Conservative compatible subset/superset skeleton remapping and automatic affine fallback for cross-section bind conflicts implemented; 103683 combined realtime vertices reference-parity checked, native gate pending. Costume-shop hair materially incompatible with realtime controls, not merged. See research/barbara_mesh_v050.md. Next multi-color, formats 5/6, MMB20 and broader full-corpus validation. All-LOD import deferred.

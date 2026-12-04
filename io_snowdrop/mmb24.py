@@ -162,7 +162,7 @@ def headers(data, *, properties=None, layout=None, source_fields=False, declared
     mark(r.pos-4,r.pos,'mesh count','decoded')
     for _ in range(count):
         mesh_start=r.pos
-        name=r.name(); bounds=r.read('12f'); flag=r.one('B'); require(flag in (0,4),'unsupported mesh flag')
+        name=r.name(); bounds=r.read('12f'); flag=r.one('B'); require(flag in (0,1,2,4,6),f'unsupported mesh flag {flag}')
         mark(mesh_start,r.pos-1,name+' name and bounds','decoded')
         mark(r.pos-1,r.pos,name+' mesh flag','framed')
         desc_start=r.pos
@@ -172,6 +172,7 @@ def headers(data, *, properties=None, layout=None, source_fields=False, declared
         require(all(i<n and all(map(math.isfinite,m)) for m,i in palette),'invalid palette')
         mark(desc_start,r.pos,name+' vertex declarations and bone palette','decoded')
         gpu=bool(desc2); skinned=bool(palette); word_start=r.pos
+        require(flag in (0,4) or (gpu and skinned),'unsupported non-GPU cloth flag')
         word=layout_word(r,skinned=skinned,gpu=gpu)
         if not skinned:require(word in (0,2),'unsupported static layout word')
         mark(word_start,r.pos,name+' layout word','framed')
@@ -248,7 +249,7 @@ def headers(data, *, properties=None, layout=None, source_fields=False, declared
             else:
                 require(s1-s0>=nv*strides[0] and si-s1>=nv*strides[1] and size>=si-s0+ni*index_bytes,'primary layout mismatch')
                 if q: geometry_range(q[-2],q[-1]); spans.append((q[-2],q[-2]+q[-1]))
-        hs.append(dict(name=name,bounds=bounds,palette=palette,attrs=attrs,source=source,strides=strides,source_stride=sw[0],scales=scales,lods=lods,names=names,gpu=gpu,lodmap=lodmap,word=word,optional=optval,post=post,index_width=index_bytes))
+        hs.append(dict(name=name,bounds=bounds,palette=palette,attrs=attrs,source=source,strides=strides,source_stride=sw[0],scales=scales,lods=lods,names=names,gpu=gpu,lodmap=lodmap,word=word,optional=optval,post=post,index_width=index_bytes,mesh_flag=flag))
         if layout is not None or source_fields: hs[-1]['header_fields']=dict(flag=flag,gpu_extra=extra if gpu else None,unknown_floats=af,tail=tail)
     end=r.pos; spans.sort(); require(all(a>=end and (i==0 or a>=spans[i-1][1]) for i,(a,b) in enumerate(spans)),'overlapping geometry ranges')
     require(spans[0][0]<=len(data),'incomplete header/property directory')
@@ -317,6 +318,7 @@ def _decode(data,lod,lod_mode,selection,source_snapshot=None):
         from .layout import bounds_fields
         out[-1].metadata['bounds_fields']=bounds_fields(h['bounds'])
         out[-1].metadata['normal_w_values']=tuple(sorted(normal_w))
+        out[-1].metadata['mesh_flag']=h['mesh_flag']
         if gpu:
             from .gpu_records import triangle_adjacency
             refs=triangle_adjacency(data,h,j,pos,out[-1].triangles)

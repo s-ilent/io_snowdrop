@@ -11,7 +11,8 @@ def layout_word(reader, *, skinned, gpu):
 
 
 def has_meshlets(flag, word, *, skinned):
-    return flag == 4 and (word >> 16 == 2 if skinned else word == 2)
+    # Barbara realtime hair has flag 0, but the same skinned layout kind 2.
+    return (flag in (0,4) and word >> 16 == 2) if skinned else (flag == 4 and word == 2)
 
 
 def index_width(mode, gpu):

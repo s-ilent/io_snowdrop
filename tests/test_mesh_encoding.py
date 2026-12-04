@@ -15,6 +15,8 @@ class MeshEncodingTests(unittest.TestCase):
         r=Reader(bytes.fromhex('34000200'))
         self.assertEqual(layout_word(r,skinned=True,gpu=False),0x20034)
         self.assertTrue(has_meshlets(4,0x20034,skinned=True))
+        self.assertTrue(has_meshlets(0,0x20018,skinned=True))
+        self.assertFalse(has_meshlets(0,0x18,skinned=True))
         with self.assertRaises(FormatError):layout_word(r,skinned=False,gpu=True)
 
     def test_indices(self):

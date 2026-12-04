@@ -70,18 +70,36 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
     return mat
 
 
-def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True, resource_root=''):
+def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True, resource_root='', compatible_skeletons=False):
     decoded=[]; lod_selection=[]; model_sources=[]
     for p in paths:
         p=Path(p); selection=[]; source={}
         decoded.append((p,*decode(p.read_bytes(),lod,source_name=str(p),lod_mode=lod_mode,selection=selection,source=source)))
         model_sources.append((p,source))
         lod_selection.append({'path':str(p),'sections':selection})
-    bones=shared_skeleton(decoded)
+    source_decoded=decoded;merge_report=None;rig_diagnostics=[]
+    try:
+        bones=shared_skeleton(decoded)
+        auxiliary=merged_auxiliary(decoded)
+    except FormatError:
+        if not compatible_skeletons:raise
+        from .skeleton_merge import merge_compatible
+        bones,decoded,auxiliary,merge_report=merge_compatible(decoded)
+        rig_diagnostics.append('Compatible skeleton remap: '+merge_report['anchor'])
     all_meshes=[m for _,_,_,meshes in decoded for m in meshes]
     require(bool(all_meshes),'No mesh sections mapped at the requested LOD')
-    auxiliary=merged_auxiliary(decoded)
-    require(rig_mode in ('bind','affine'),'invalid rig mode')
+    require(rig_mode in ('auto','bind','affine'),'invalid rig mode')
+    bind_result=None
+    if rig_mode=='auto':
+        if native_facial:
+            rig_mode='affine'
+        else:
+            try:
+                bind_result=rest_frames(bones,all_meshes)
+                rig_mode='bind'
+            except FormatError as exc:
+                rig_mode='affine'
+                rig_diagnostics.append('Neutral bind unavailable; using source-pose rig: '+str(exc))
     require(not native_facial or (rig_mode=='affine' and native_graph and morphs),'native facial drivers require source-pose rig, native visuals graph and morph targets')
     names=names_for(bones);nodes=None;mesh_maps={}
     if rig_mode=='affine':
@@ -92,14 +110,14 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         expected_poses,_=evaluate(nodes)
         rig_names=[n.name for n in nodes];parents=[n.parent for n in nodes]
     else:
-        frames,exact,default,binds=rest_frames(bones,all_meshes)
+        frames,exact,default,binds=bind_result if bind_result is not None else rest_frames(bones,all_meshes)
         rig_names=names;parents=[b.parent for b in bones]
     root=Path(textures) if textures else decoded[0][0].parent
     require(root.is_dir(),'texture root does not exist'); mapfile=root/'snowdrop_materials.json'
     mapping=json.loads(mapfile.read_text(encoding='utf-8')) if mapfile.is_file() else {}
     from .preview_profile import load_profile, alternate_labels
     profile=load_profile(preview_profile) if preview_profile else load_profile() if use_legacy_preview and not native_graph else {}
-    source_documents=None;source_diagnostics=[];dependency_source=None
+    source_documents=None;source_diagnostics=list(rig_diagnostics);dependency_source=None
     if native_graph:
         from .source_documents import SourceDocuments
         from .native_materials import load_materials,load_facial,native_mapping,facial_mapping
@@ -175,7 +193,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         for section in sections:
                 path,m=section.path,section.mesh
                 mesh=bpy.data.meshes.new(m.name);mesh_data.append(mesh);positions=[axis@Vector(v) for v in m.positions];mesh.from_pydata(positions,[],m.triangles);require(not mesh.validate(),'Blender changed source topology');mesh.update()
-                obj=bpy.data.objects.new(m.name,mesh);objects.append(obj);col.objects.link(obj);obj.parent=rig;obj['source_path']=str(path);obj['source_paths']=json.dumps([str(p) for p in section.sources]);obj['source_mesh']=m.name;obj['source_lod']=m.metadata['lod']
+                obj=bpy.data.objects.new(m.name,mesh);objects.append(obj);col.objects.link(obj);obj.parent=rig;obj['source_path']=str(path);obj['source_paths']=json.dumps([str(p) for p in section.sources]);obj['source_mesh']=m.name;obj['source_lod']=m.metadata['lod'];obj['source_mesh_flag']=m.metadata.get('mesh_flag',0)
                 for i,uv in enumerate(m.uv_layers):
                     corrected=blender_uv(uv)
                     layer=mesh.uv_layers.new(name=f'UV{i}')
@@ -216,7 +234,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                     obj['snowdrop_alternate_geometry']=alternates[id(section)]
                     context.view_layer.update()
                     obj.hide_set(not show_alternates);obj.hide_render=not show_alternates
-        col['source_auxiliary_tables']=json.dumps([{'path':str(p),'inverse_transforms':{str(i):m for i,m in auxiliary_inverse_binds(bs,aux).items()}} for p,bs,aux,_ in decoded])
+        col['source_auxiliary_tables']=json.dumps([{'path':str(p),'inverse_transforms':{str(i):m for i,m in auxiliary_inverse_binds(bs,aux).items()}} for p,bs,aux,_ in source_decoded])
         if native_facial:
             from .blender_facial import install_facial
             col['source_facial_driver_count']=install_facial(rig,objects)
@@ -237,6 +255,8 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
             model_texts.append({'path':str(p),'text':txt.name,'sha256':source['sha256']})
         col['snowdrop_source_model_texts']=json.dumps(model_texts,ensure_ascii=False)
         col['snowdrop_preview_profile']=str(preview_profile) if preview_profile else 'legacy' if profile else 'none'
+        col['source_rig_mode']=rig_mode
+        if merge_report is not None:col['source_skeleton_merge']=json.dumps(merge_report,allow_nan=False)
         col['source_lod_mode']=lod_mode;col['source_requested_lod']=lod
         col['source_lod_selection']=json.dumps(lod_selection)
         col['source_material_warnings']=json.dumps(warnings)
@@ -263,7 +283,8 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     files:CollectionProperty(type=bpy.types.OperatorFileListElement);directory:StringProperty(subtype='DIR_PATH')
     lod_mode:EnumProperty(name='LOD selection',items=[('logical','Logical','Use each mesh packed logical LOD map'),('physical','Physical','Select a physical record, clamping shorter sections')],default='logical')
     lod:IntProperty(name='LOD',default=0,min=0,max=7)
-    rig_mode:EnumProperty(name='Rig mode',items=[('bind','Neutral bind','Existing neutral bind-space rig'),('affine','Source pose (experimental)','Affine source controls and per-bind deform chains')],default='bind')
+    rig_mode:EnumProperty(name='Rig mode',items=[('auto','Automatic','Use neutral bind if possible; otherwise use exact per-bind source-pose rig'),('bind','Neutral bind','Require consistent neutral bind-space rig'),('affine','Source pose (experimental)','Affine source controls and per-bind deform chains')],default='auto')
+    compatible_skeletons:BoolProperty(name='Merge compatible skeleton subsets',description='Allow unique-name subset/superset skeletons with matching parents and roundoff-equivalent transforms; reject real pose differences',default=True)
     morphs:BoolProperty(name='Experimental morph targets',default=True)
     deduplicate:BoolProperty(name='Deduplicate identical sections',default=True)
     show_alternates:BoolProperty(name='Show preview alternatives',default=False)
@@ -277,11 +298,11 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     use_legacy_preview:BoolProperty(name='Legacy preview (without native graph)',default=True)
     def execute(self,context):
         paths=[Path(self.directory)/f.name for f in self.files] or [Path(self.filepath)]
-        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial,bpy.path.abspath(self.preview_profile) if self.preview_profile else '',self.use_legacy_preview,bpy.path.abspath(self.resource_root) if self.resource_root else '')
+        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial,bpy.path.abspath(self.preview_profile) if self.preview_profile else '',self.use_legacy_preview,bpy.path.abspath(self.resource_root) if self.resource_root else '',self.compatible_skeletons)
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         for obj in context.selected_objects: obj.select_set(False)
         rig.select_set(True);context.view_layer.objects.active=rig
-        self.report({'WARNING'},f'Experimental {self.rig_mode} rig and morphs; {len(warnings)} material warnings');return {'FINISHED'}
+        self.report({'WARNING'},f'{col["source_rig_mode"]} rig; {len(warnings)} import diagnostics');return {'FINISHED'}
 
 from .blender_action import IMPORT_SCENE_OT_snowdrop_action
 from .blender_animation_source import IMPORT_SCENE_OT_snowdrop_animation_source

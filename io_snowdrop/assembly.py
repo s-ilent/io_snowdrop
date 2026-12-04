@@ -41,6 +41,7 @@ def assemble(decoded, mapping=None, deduplicate=True, profile=None):
                     other=section.mesh
                     if (path not in section.sources and mesh.name==other.name
                             and mesh.metadata['lod']==other.metadata['lod']
+                            and mesh.metadata.get('mesh_flag',0)==other.metadata.get('mesh_flag',0)
                             and roles==section.roles
                             and all(getattr(mesh,k)==getattr(other,k) for k in FIELDS)):
                         found=section
