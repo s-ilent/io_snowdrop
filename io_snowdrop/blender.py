@@ -8,7 +8,7 @@ from mathutils import Matrix, Vector
 from .mmb24 import decode, FormatError, require
 from .rig import rest_frames,names_for,shared_skeleton
 from .assembly import assemble
-from .presentation import blender_uv,bone_categories,alternate_sections,TextureLookup
+from .presentation import blender_uv,blender_tangent,bone_categories,alternate_sections,TextureLookup
 
 
 def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pack_textures):
@@ -110,8 +110,9 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                 mesh.uv_layers['UV0'].active_render=True
                 for poly in mesh.polygons:poly.use_smooth=True
                 mesh.normals_split_custom_set_from_vertices([axis@Vector(v) for v in m.normals])
-                for i in range(4):
-                    a=mesh.attributes.new(f'source_tangent_{i}','FLOAT','POINT');a.data.foreach_set('value',[v[i] for v in m.tangents])
+                tangents=[blender_tangent(t,raw_axes) for t in m.tangents]
+                a=mesh.attributes.new('snowdrop_tangent','FLOAT_VECTOR','POINT');a.data.foreach_set('vector',[v for t in tangents for v in t[:3]])
+                a=mesh.attributes.new('snowdrop_bitangent_sign','FLOAT','POINT');a.data.foreach_set('value',[t[3] for t in tangents])
                 if m.colors:
                     a=mesh.color_attributes.new(name='Color0',type='FLOAT_COLOR',domain='POINT');a.data.foreach_set('color',[v for c in m.colors for v in c])
                 groups={}

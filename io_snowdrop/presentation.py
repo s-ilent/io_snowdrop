@@ -8,6 +8,12 @@ def blender_uv(uv):
     return [(u, 1.0-v) for u,v in uv]
 
 
+def blender_tangent(tangent, raw_axes=False):
+    """Source tangent direction in Blender axes; V flip reverses bitangent sign."""
+    x,y,z,w=tangent
+    return (x,y,z,-w) if raw_axes else (x,-z,y,-w)
+
+
 def bone_categories(bones):
     """Group Rayman-style bones by explicit source names and ancestry.
 

@@ -126,26 +126,45 @@ def property_blocks(data, start, end, meshes):
     return report
 
 
-def headers(data, *, properties=None):
+def headers(data, *, properties=None, layout=None):
     r=Reader(data); magic=bytes(r.take(4)); require(magic in (b'MMB\x16',b'MMB\x17',b'MMB\x18'),'expected MMB22, MMB23 or MMB24'); version=magic[3]
     extent,opaque,n=r.read('3I'); require(16<=extent<=len(data) and n<=65535,'invalid header')
+    ranges=[]
+    def mark(start,end,label,status):
+        if layout is not None and start!=end:ranges.append(dict(start=start,end=end,label=label,status=status))
+    mark(0,8,'magic and first archive chunk extent','decoded')
+    mark(8,12,'opaque header word','unresolved')
+    mark(12,16,'bone count','decoded')
     bones=[]
     for i in range(n):
+        bone_start=r.pos
         name=r.name(); matrix=r.read('16f'); parent=r.one('h'); aux=65535 if version<24 else r.one('H')
         require(-1<=parent<i and all(map(math.isfinite,matrix)),'invalid skeleton')
         bones.append(Bone(name,matrix,parent,aux))
+        mark(bone_start,r.pos,'bone name, transform, parent and auxiliary index','decoded')
+    aux_start=r.pos
     count=0 if version<24 else r.one('I'); auxiliary=bytes(r.take(count*48))
+    if version==24:
+        mark(aux_start,aux_start+4,'auxiliary count','decoded')
+        mark(aux_start+4,r.pos,'auxiliary bone records','unresolved')
     require(sorted(b.auxiliary_index for b in bones if b.auxiliary_index!=65535)==list(range(count)),'invalid auxiliary mapping')
     hs=[]; spans=[]; count=r.one('I'); require(0<count<=4096,'invalid mesh count')
+    mark(r.pos-4,r.pos,'mesh count','decoded')
     for _ in range(count):
+        mesh_start=r.pos
         name=r.name(); bounds=r.read('12f'); flag=r.one('B'); require(flag in (0,4),'unsupported mesh flag')
+        mark(mesh_start,r.pos-1,name+' name and bounds','decoded')
+        mark(r.pos-1,r.pos,name+' mesh flag','framed')
+        desc_start=r.pos
         ndesc=r.one('H'); desc_offset=r.pos; desc=tuple(r.read('HBB') for _ in range(ndesc))
         ndesc2=r.one('H'); source_offset=r.pos; desc2=tuple(r.read('HBB') for _ in range(ndesc2))
         palette=tuple((r.read('16f'),r.one('H')) for _ in range(r.one('H')))
         require(all(i<n and all(map(math.isfinite,m)) for m,i in palette),'invalid palette')
+        mark(desc_start,r.pos,name+' vertex declarations and bone palette','decoded')
         word=r.one('I'); gpu=bool(desc2)
+        mark(r.pos-4,r.pos,name+' layout word','framed')
         if gpu:
-            extra=r.read('IB'); lod_count=r.one('B'); lodmap=r.one('I')
+            extra=r.read('IB'); mark(r.pos-5,r.pos,name+' GPU header words','framed'); lod_count=r.one('B'); lodmap=r.one('I')
             require(word>>24==1 and extra[1]==0 and extra[0]>>24==6,'unsupported GPU header')
         else:
             # Physical LOD count (u8) and eight packed logical LOD nibbles (u32).
@@ -153,15 +172,22 @@ def headers(data, *, properties=None):
             lod_count,lodmap=r.read('BI')
         require(1<=lod_count<=8,'invalid LOD count')
         logical_lod_map(lodmap,lod_count)
+        mark(r.pos-5,r.pos,name+' logical LOD map/count','decoded')
         lods=[]
         for j in range(lod_count):
+            lod_start=r.pos
             p=r.read('9I'); q=r.read('6I') if gpu else (r.read('7I') if flag==4 and word>>16==2 else None)
+            mark(lod_start,lod_start+32,name+f' LOD {j} primary offsets/counts','decoded')
+            mark(lod_start+32,lod_start+36,name+f' LOD {j} metric float','framed')
+            mark(lod_start+36,r.pos,name+f' LOD {j} secondary offsets/counts','decoded')
             lods.append((p,q))
+        meta_start=r.pos
         k=r.one('B'); require(1<=k<=8,'invalid float count'); af=r.read(f'{k}f'); opt=r.one('B'); require(opt in (0,1),'invalid optional flag'); optval=r.one('I') if opt else None
-        post=r.one('I'); k=r.one('B'); require(1<=k<=8,'invalid UV count'); scales=r.read(f'{k}f')
+        post=r.one('I'); mark(meta_start,r.pos,name+' unknown floats/optional/post words','unresolved'); uv_start=r.pos
+        k=r.one('B'); require(1<=k<=8,'invalid UV count'); scales=r.read(f'{k}f')
         strides=r.read('HH'); mode=r.one('I'); require(mode==0,'unsupported index format')
         totals=r.read('4I'); require(totals[:3]==tuple(sum(p[i] for p,q in lods) for i in (0,1,7)),'LOD totals disagree')
-        require(totals[3]<=128,'invalid morph count'); names=tuple(r.name() for _ in range(totals[3])); tail=r.read('6f')
+        require(totals[3]<=128,'invalid morph count'); names=tuple(r.name() for _ in range(totals[3])); mark(uv_start,r.pos,name+' UV scales/strides/totals/morph names','decoded'); tail=r.read('6f'); mark(r.pos-24,r.pos,name+' unknown final six floats','unresolved')
         require(len(set(names))==len(names) and all(map(math.isfinite,bounds+af+scales+tail)) and min(scales)>0,'invalid mesh metadata')
         label=f'mesh {name!r}'
         attrs,widths=attributes(desc,label+' primary',desc_offset)
@@ -202,11 +228,15 @@ def headers(data, *, properties=None):
                 require(s1-s0>=nv*strides[0] and si-s1>=nv*strides[1] and size>=si-s0+ni*2,'primary layout mismatch')
                 if q: r.span(q[-2],q[-1]); spans.append((q[-2],q[-2]+q[-1]))
         hs.append(dict(name=name,bounds=bounds,palette=palette,attrs=attrs,source=source,strides=strides,source_stride=sw[0],scales=scales,lods=lods,names=names,gpu=gpu,lodmap=lodmap,word=word,optional=optval,post=post))
+        if layout is not None: hs[-1]['header_fields']=dict(flag=flag,gpu_extra=extra if gpu else None,unknown_floats=af,tail=tail)
     end=r.pos; spans.sort(); require(all(a>=end and (i==0 or a>=spans[i-1][1]) for i,(a,b) in enumerate(spans)),'overlapping geometry ranges')
     report=property_blocks(data,end,spans[0][0],hs)
     for h,section in zip(hs,report['sections']):
         if section: h['properties']=section
     if properties is not None: properties.update(report)
+    if layout is not None:
+        from .layout import layout_report
+        layout.update(layout_report(data,ranges,hs,report,extent,opaque))
     return bones,auxiliary,hs
 
 def decode(data,lod=0, *, source_name=None, lod_mode='physical', selection=None):
@@ -227,10 +257,12 @@ def _decode(data,lod,lod_mode,selection):
             _,s,o,st=(source if secondary else attrs)[key]
             if gpu and secondary: return st.unpack_from(data,q[4]+i*h['source_stride']+o)
             base=start+(s1-s0 if s else 0); return st.unpack_from(data,base+i*strides[s]+o)
+        normal_w=set()
         pos=[]; norms=[]; tang=[]; weights=[]; colors=[]; uv=[[] for _ in h['scales']]; morph={name:[] for name in h['names']}
         for i in range(n):
             x,y,z,w=get((0,0),i,True); pos.append((x*w/32768,y*w/32768,z*w/32768))
-            norms.append(tuple(max(-1,v/127) for v in get((4,0),i,True)[:3])); tang.append(tuple(max(-1,v/127) for v in get((5,0),i,True)))
+            normal=get((4,0),i,True); normal_w.add(normal[3])
+            norms.append(tuple(max(-1,v/127) for v in normal[:3])); tang.append(tuple(max(-1,v/127) for v in get((5,0),i,True)))
             for c,scale in enumerate(h['scales']):
                 raw=get((7,c),i); uv[c].append(tuple(v/scale for v in raw))
                 if gpu and c==0 and raw!=struct.unpack_from('<2h',data,q[1]+16*i):
@@ -256,6 +288,13 @@ def _decode(data,lod,lod_mode,selection):
                 morph[name].append(delta[:3])
         idx=struct.unpack_from(f'<{ni}H',data,start+si-s0); require(max(idx)<n,'triangle index out of range')
         out.append(Mesh(h['name'],pos,list(zip(idx[::3],idx[1::3],idx[2::3])),norms,tang,uv,colors,weights,palette,morph,dict(lod=j,gpu=gpu,primary=p,secondary=q,bounds=h['bounds'],morph_interpretation='experimental direct half4 xyz delta')))
+        from .layout import bounds_fields
+        out[-1].metadata['bounds_fields']=bounds_fields(h['bounds'])
+        out[-1].metadata['normal_w_values']=tuple(sorted(normal_w))
+        if gpu:
+            from .gpu_records import triangle_adjacency
+            refs=triangle_adjacency(data,h,j,pos,out[-1].triangles)
+            out[-1].metadata['gpu_adjacency']={'vertices':len(refs),'triangle_references':sum(map(len,refs))}
         if 'properties' in h: out[-1].metadata['properties']=h['properties']
         if q is not None and not gpu:
             from .meshlets import decode_meshlets

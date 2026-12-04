@@ -26,9 +26,12 @@ Status: DONE = implemented and evidenced within stated scope; OPEN = actionable;
 | MMB-08b | OPEN | RTLO per-section zero words, HRCC empty marker: runtime semantics unresolved. | Find nonzero RTLO samples or relevant engine consumers; establish marker purpose. |
 | MMB-09 | DONE (geometry) | Non-GPU secondary meshlet framing, positions, triangle indices and exact primary skin/shading correspondence decoded. 376 payloads, 14,327 meshlets verified. | Second descriptor semantics remain MMB-09b; see research/mmb09_meshlets.md. |
 | MMB-09b | OPEN | Second meshlet descriptor array (16 bytes per meshlet), four raw words; runtime meaning unresolved. | Identify fields using independent evidence; investigate exact secondary position rounding. |
-| MMB-10 | PARTIAL | GPU 16-byte per-vertex secondary span: only UV0 first four bytes checked; remaining twelve ignored. GPU primary stream 0 declares 24 bytes per vertex but contains only 0 or 8 bytes total; schema now checked by MMB-06, strongly suggesting runtime output. | Interpret all meaningful fields, stream correspondence and runtime-only layout. |
-| MMB-11 | OPEN | Unknown header words, flags, post-palette/GPU extra words, LOD record fields, optional float/word fields, final six floats, bounds, padding, extent/chunk boundary and trailing data | Byte-range ledger with decoded, verified padding, runtime-only or unresolved classifications; expose useful data. |
-| MMB-12 | PARTIAL | Normal W discarded; tangent axes/handedness unresolved, only color0, constrained UV and position encodings | Decode meaningful components and coordinate conventions, including V flip; test all observed channels. |
+| MMB-10 | DONE (stored records) | All 378,068 GPU UV/adjacency records decoded; 2,069,540 triangle references verified against position-based incidence. | See research/mmb10_12_gpu_layout_tangents.md; runtime semantic 1 and adjacency selection/consumer remain MMB-10b. |
+| MMB-10b | OPEN | GPU runtime output semantic 1, adjacency face ordering/selection and shader consumer. | Establish with engine evidence. |
+| MMB-11 | DONE (structural ledger) | Header extent, primary index base, aggregate offsets, LOD float metric representation and twelve bounds floats identified. All 36 files accounted for with no unclassified gaps/trailing data. | See research/mmb10_12_gpu_layout_tangents.md; semantic unknowns remain MMB-11b. |
+| MMB-11b | OPEN | Opaque header word, remaining flags/layout/GPU extra bits, post-LOD floats, optional/post words, final six floats, exact LOD metric units. | Determine field meanings from actual engine/resource evidence; byte ranges now known. |
+| MMB-12 | DONE (observed vertex conversion) | Normal W constant raw -1 throughout corpus; tangent W supported as handedness by 99.55% of comparable corners; Blender tangent direction and V-flipped sign converted. | See research/mmb10_12_gpu_layout_tangents.md; exact normal-W meaning and tangent generation remain MMB-12b. |
+| MMB-12b | OPEN | Normal W constant purpose, original tangent-generation algorithm, native Blender attribute validation. | Trace actual shader consumer; validate custom attributes in Blender. |
 | MMB-13 | DONE (observed corpus) | All 36 complete models decode every physical LOD, 186 headers and 722 distinct mesh-LOD records. No skipped mesh sections. | Ride bind conflict remains RIG-04; uninterpreted blocks and attributes remain independently tracked. |
 
 Post-MMB-01 corpus: 30/36 decode all LODs; 29/36 also construct bind frames. The previously working 22 models/80 model-LOD combinations are field-for-field unchanged. Six parser failures remain (MMB-02/03/04/05); one independent bind conflict (RIG-04).
@@ -117,7 +120,7 @@ Other indexed resource categories have no complete supplied sample and are not s
 
 ## Release gates and execution order
 
-1. MMB-01/02/03/04/05/06/13 completed for observed corpus; MMB-07 selection completed; MMB-08 framing and bounds completed; MMB-09 geometry completed; next MMB-10. Record actual attributes and downstream failures.
+1. MMB-01/02/03/04/05/06/13 completed for observed corpus; MMB-07 selection completed; MMB-08 framing and bounds completed; MMB-09 geometry completed; MMB-10 stored adjacency, MMB-11 structural ledger, MMB-12 vertex conversion completed; next RIG-01/02 and RIG-04, then native materials and morphs. Record actual attributes and downstream failures.
 2. Account for ignored MMB fields (07–12), auxiliary transforms (RIG-01/02) and inline morph interpretation (MORPH-01). In parallel decode available BV2/Juice, then native associations.
 3. Material shader resources and texture-backed morphs as available. Validate actual textured import. Do not invent source data.
 4. Animation reader and Actions; other character resource links.
