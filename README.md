@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.47.0 candidate (experimental)
+# Snowdrop Blender Tools — v0.48.0 candidate (experimental)
 
 A source-driven character importer for the observed modern Snowdrop MMB22–24 formats, developed against Rayman Legend Untold. The addon imports extracted assets; no game assets are distributed.
 
@@ -38,3 +38,5 @@ Snowdrop Graph Source (BV2) recursively archives graph documents from a selected
 Snowdrop Juice Source (.juice) preserves original bytes, ordered nested statements, lexical values, source locations and include/path candidates. No Fruit schema execution or scene conversion. The available Juice corpus was structurally decoded (159 distinct payloads across 29,714 resources); other dialects are not claimed. Native v0.42 acceptance has since been reported, including facial gate; candidate stack remains unvalidated in Blender.
 
 Snowdrop Animation System Source imports .manimsys, .manimsubsys and .serveranim as persistent source archives. BV2 graph node and edge indices are preserved, and SANI v2 constant/sampled transform channels are decoded. No state-machine or root-motion execution. All 2,150 available files decoded in the isolated audit; native candidate gates pending.
+
+Snowdrop Physics Source (.mphys) archives PHYS outer records and embedded Havok SDK 20230200 framing. Convex planes and bounds are preserved; Havok DATA internals remain opaque. ResourceInventory supports explicit unique casefold matching without rewriting source identities. Candidate native acceptance pending.

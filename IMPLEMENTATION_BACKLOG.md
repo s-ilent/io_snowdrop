@@ -156,3 +156,8 @@ First usable character release requires all observed character mesh variants in 
 ## v0.47 candidate: animation-system source ingestion
 
 - ANIM-04: structural decoding and source indexing complete for available 307 .manimsys, 68 .manimsubsys and 1,775 .serveranim resources. Source import and graph traversal index implemented; all bytes preserved. MotionDB, state/transition semantics, channel events, clip association and runtime behavior remain open. Four isolated regression tests and real corpus pass; native gate and full repository regression pending. Next PHY-01. LODs remain deferred.
+
+## v0.48 candidate: physics envelope source ingestion
+
+- PHY-01: 652/656 indexed resources extracted (529 unique), all PHYS envelopes decoded, 709 primary records, 530 tag-4 plane sets, 8,247 plane equations, 681 secondary groups, 1,211 Havok TAG0 blocks. All SDKV 20230200. DATA internals remain opaque; 179 primary records lack explicit planes. Need plane intersection validation, then Havok object layout investigation and collision conversion only after source semantics. 4 missing resources in archive parts 1000/1001. All 141 distinct Juice physics references resolve with explicit inventory casefold option (7 exact/134 unique); no automatic filesystem fallback. Three isolated tests pass, native gate pending. LODs deferred.
+- Original v0.43–0.48 source-ingestion sequence implemented as stacked candidates, not release acceptance. Next prioritize cumulative local validation, then source archive consolidation and remaining resource semantics. Keep main at accepted v0.42 until gates pass.
