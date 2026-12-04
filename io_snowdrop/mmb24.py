@@ -70,9 +70,10 @@ def headers(data):
         if gpu:
             extra=r.read('IB'); lod_count=r.one('B'); lodmap=r.one('I')
             require(word>>24==1 and extra[1]==0 and extra[0]>>24==6,'unsupported GPU header')
-        elif flag==0:
-            lod_count=r.one('I'); lodmap=r.one('B')
-        else: lod_count,lodmap=r.read('BI')
+        else:
+            # Physical LOD count (u8) and eight packed logical LOD nibbles (u32).
+            # This holds for both non-GPU flags, even when the map begins with zeros.
+            lod_count,lodmap=r.read('BI')
         require(1<=lod_count<=8,'invalid LOD count')
         lods=[]
         for j in range(lod_count):
