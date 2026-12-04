@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBo
     QMessageBox,QDialog,QDialogButtonBox,QListWidget,QListWidgetItem)
 
 from sdf_browser_core import Catalog, Cancelled, archive_name, suffix
-from sdf_asset_browser import preferred_models
+from sdf_asset_browser import preferred_models, model_label
 
 PAGE_SIZE=100
 
@@ -82,7 +82,7 @@ class Window(QMainWindow):
         self.results=table(['Resource path','Availability','All source archives','Raw size'])
         self.results.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.Stretch);self.results.horizontalHeader().setStretchLastSection(False)
         tl.addWidget(self.results,1)
-        self.results.doubleClicked.connect(lambda _:self.build_plan())
+        self.results.doubleClicked.connect(lambda _:self.build_plan(prefer_main=True))
         options=QHBoxLayout();tl.addLayout(options)
         self.related=QCheckBox('Discover related files');self.related.setChecked(True)
         self.animations=QCheckBox('Include animation sets');self.animations.setChecked(False)
@@ -90,8 +90,9 @@ class Window(QMainWindow):
         self.mode=QComboBox()
         for name,key in [('DDS — highest mip','top'),('DDS — full mip chain','full'),('PNG — highest mip','png')]:self.mode.addItem(name,key)
         self.plan_button=QPushButton('Choose models / review extraction')
+        self.main_button=QPushButton('Review main character');self.main_button.clicked.connect(lambda:self.build_plan(prefer_main=True))
         self.plan_button.clicked.connect(self.build_plan)
-        for w in (self.related,self.animations,self.bc1,self.mode,self.plan_button):options.addWidget(w)
+        for w in (self.related,self.animations,self.bc1,self.mode,self.plan_button,self.main_button):options.addWidget(w)
         bottom=QWidget();bl=QVBoxLayout(bottom);bl.setContentsMargins(0,0,0,0);splitter.addWidget(bottom)
         self.plan_label=QLabel('Extraction plan — select models above.');bl.addWidget(self.plan_label)
         self.plan_table=table(['Extract','Resource path','Status','Required archives','Missing archives','Reason'])
@@ -111,7 +112,7 @@ class Window(QMainWindow):
         self.cancel_button=QPushButton('Cancel');self.cancel_button.clicked.connect(self.cancel_task)
         status.addWidget(self.status,1);status.addWidget(self.progress);status.addWidget(self.cancel_button)
         self.controls=[self.toc,self.root,self.output,self.open_button,self.query,self.kind,self.search_button,self.results,
-                       self.related,self.animations,self.bc1,self.mode,self.plan_button,self.plan_table,self.all_button,self.none_button,self.extract_button,self.database,self.copy_parts,self.copy_plan,self.prev_page,self.next_page,*self.path_buttons]
+                       self.related,self.animations,self.bc1,self.mode,self.plan_button,self.plan_table,self.all_button,self.none_button,self.extract_button,self.database,self.copy_parts,self.copy_plan,self.prev_page,self.next_page,self.main_button,*self.path_buttons]
         for w in (self.related,self.animations,self.bc1):w.toggled.connect(self.invalidate_plan)
         self.mode.currentIndexChanged.connect(self.refresh_options)
         self.bc1.toggled.connect(self.refresh_options)
@@ -149,6 +150,8 @@ class Window(QMainWindow):
         for w in (self.plan_table,self.all_button,self.none_button,self.extract_button,self.copy_plan):w.setEnabled(not busy and self.plan_data is not None)
         self.prev_page.setEnabled(not busy and self.catalog is not None and self.page>0)
         self.next_page.setEnabled(not busy and self.catalog is not None and self.has_next)
+        self.main_button.setVisible(self.kind.currentData()=='characters')
+        self.main_button.setEnabled(not busy and self.catalog is not None and bool(self.result_groups))
         self.cancel_button.setEnabled(busy)
 
     def start(self,fn,done):
@@ -216,7 +219,7 @@ class Window(QMainWindow):
                 values=(group['name'],f'{ready}/{len(entries)}',group['root'],len(entries))
                 for j,value in enumerate(values):
                     cell=item(value);cell.setToolTip(group['root']+'\n'+'\n'.join(group['paths']));self.results.setItem(i,j,cell)
-            self.search_label.setText(f'{offset+1 if groups else 0}–{offset+len(groups)} of {total:,} characters · double-click to choose models')
+            self.search_label.setText(f'{offset+1 if groups else 0}–{offset+len(groups)} of {total:,} characters · double-click for main character; choose models for variants')
         else:
             entries,self.has_next=self.catalog.search(text,'.mmb' if mode=='named_models' else mode,PAGE_SIZE,offset=offset,named_only=mode=='named_models')
             self.result_entries=entries
@@ -236,12 +239,12 @@ class Window(QMainWindow):
         dialog=QDialog(self);dialog.setWindowTitle('Choose models — '+group['name']);dialog.resize(820,460)
         layout=QVBoxLayout(dialog)
         preferred=set(preferred_models(group['root'],group['paths']))
-        layout.addWidget(QLabel('Main realtime model and obvious hair/clothes are preselected.' if preferred else 'Choose the model variant you want. No unambiguous base model was found.'))
+        layout.addWidget(QLabel('Main model and matching hair/clothes are preselected.' if preferred else 'Choose the model variant you want. No unambiguous base model was found.'))
         layout.addWidget(QLabel('Do not combine different costumes or shop variants unless you know their skeletons match.'))
         choices=QListWidget();layout.addWidget(choices,1)
-        for path in group['paths']:
+        for path in sorted(group['paths'],key=lambda p:(p not in preferred,p)):
             e,_=self.catalog.resolve(path);row=self.catalog.inspect(e)
-            entry=QListWidgetItem(PurePosixPath(path).name+'  —  '+row['status'])
+            entry=QListWidgetItem(model_label(path,preferred)+'  —  '+PurePosixPath(path).name+'  —  '+row['status'])
             entry.setData(Qt.ItemDataRole.UserRole,path)
             entry.setFlags(entry.flags()|Qt.ItemFlag.ItemIsUserCheckable)
             entry.setCheckState(Qt.CheckState.Checked if path in preferred else Qt.CheckState.Unchecked)
@@ -255,14 +258,16 @@ class Window(QMainWindow):
         if dialog.exec()!=QDialog.DialogCode.Accepted:return []
         return [choices.item(i).data(Qt.ItemDataRole.UserRole) for i in range(choices.count()) if choices.item(i).checkState()==Qt.CheckState.Checked]
 
-    def build_plan(self):
+    def build_plan(self, prefer_main=False):
         if not self.catalog or self.task:return
         self.search_timer.stop()
         indices=self.results.selectionModel().selectedRows()
         if not indices:return
         group_mode=self.kind.currentData()=='characters'
         if group_mode:
-            selected=self.choose_character_models(self.result_groups[indices[0].row()])
+            group=self.result_groups[indices[0].row()]
+            selected=preferred_models(group['root'],group['paths']) if prefer_main else []
+            if not selected:selected=self.choose_character_models(group)
         else:selected=[self.result_entries[i.row()].path for i in indices]
         if not selected:return
         options=dict(related=self.related.isChecked(),animations=self.animations.isChecked(),mode=self.mode.currentData(),bc1=self.bc1.isChecked())
@@ -282,7 +287,8 @@ class Window(QMainWindow):
             values=(row['path'],row['status'],', '.join(archive_name(p) for p in row['parts']) or 'Unknown',', '.join(archive_name(p) for p in row['missing_parts']),'; '.join(row['reasons']))
             for j,value in enumerate(values,1):
                 cell=item(value);cell.setToolTip(self.archive_tooltip(row)+'\n'+value);self.plan_table.setItem(i,j,cell)
-        self.plan_label.setText(f'{checked:,} preselected / {ready:,} available / {len(rows):,} planned'+(' · other model variants unchecked' if self.group_plan else ''))
+        missing_selected=[r['path'] for r in rows if r['path'] in selected and r['status']!='ready']
+        self.plan_label.setText(f'{checked:,} preselected / {ready:,} available / {len(rows):,} planned'+(' · other model variants unchecked' if self.group_plan else '')+(f' · WARNING: {len(missing_selected)} selected models unavailable' if missing_selected else ''))
         self.status.setText('Plan ready')
         for diagnostic in plan['diagnostics']:self.log.appendPlainText(diagnostic)
 

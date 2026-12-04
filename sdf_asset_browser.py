@@ -41,8 +41,30 @@ class CharacterIndex:
 
 
 def preferred_models(root, paths):
-    """Only exact realtime family by default; variants require explicit selection."""
-    base=PurePosixPath(root).name.casefold()+'_rig_realtime'
-    allowed={base,base+'_hair',base+'_clothes'}
-    if not any(PurePosixPath(path).stem.casefold()==base for path in paths):return []
-    return [path for path in paths if PurePosixPath(path).stem.casefold() in allowed]
+    """Recognize exact main rig families, including the observed chr_her_ prefix.
+
+    Never combine two possible main rigs or infer compatibility of costumes.
+    """
+    folder=PurePosixPath(root).name.casefold()
+    if not folder.startswith('chr_'):return []
+    stems={folder}
+    if not folder.startswith('chr_her_'):
+        stems.add('chr_her_'+folder[4:])
+    bases={stem+tail for stem in stems for tail in ('_rig','_rig_realtime')}
+    mains=[path for path in paths if PurePosixPath(path).stem.casefold() in bases]
+    if len(mains)!=1:return []
+    main=mains[0];base=PurePosixPath(main).stem.casefold()
+    # Same parent directory and extension only; don't blend independent model sets.
+    candidates=[path for path in paths if PurePosixPath(path).parent==PurePosixPath(main).parent
+                and PurePosixPath(path).suffix.casefold()==PurePosixPath(main).suffix.casefold()
+                and PurePosixPath(path).stem.casefold() in {base+'_hair',base+'_clothes'}]
+    return [main]+[path for path in sorted(candidates) if path!=main]
+
+
+def model_label(path, preferred):
+    stem=PurePosixPath(path).stem.casefold()
+    part='Hair' if stem.endswith('_hair') else 'Clothes' if stem.endswith('_clothes') else 'Model'
+    if path in preferred:
+        return 'Main '+('body' if part=='Model' else part.lower())
+    if '_costumeshop_' in stem:return 'Costume shop — '+part.lower()
+    return 'Other variant — '+part.lower()
