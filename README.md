@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.31.0 (experimental)
+# Snowdrop Blender Tools — v0.32.0 (experimental)
 
 Modern MMB22–24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
 
@@ -99,3 +99,5 @@ MMB-09 decodes the non-GPU secondary meshlet representation (clustered positions
 MMB-10–12 decode the GPU triangle adjacency records, identify source bounds and aggregate offsets, provide a complete structural byte ledger, and convert stored tangent vectors/signs to Blender coordinate conventions. See [research](research/mmb10_12_gpu_layout_tangents.md). Unknown runtime fields remain tracked; no new native Blender run.
 
 RIG-01/02 decode file-local auxiliary inverse reference matrices and implement exact affine hierarchy and per-mesh position skinning reference evaluation (`source_globals`, `skin_positions`). Blender retains the neutral bind-space rig, exposes decoded reference transforms, and does not claim runtime default-pose parity. See [rig research](research/rig01_02_reference_transforms.md).
+
+Experimental opt-in Source pose rig mode uses affine source controls and distinct deform chains for per-mesh inverse binds. Neutral bind-space remains default. Four new reference tests and real Rayman algebra comparison passed; native Blender validation is required. Run `blender -b --python-exit-code 1 --python tests/blender_affine_gate.py -- body.mmb hair.mmb`. See [affine rig research](research/rig02_04_affine_plan.md).

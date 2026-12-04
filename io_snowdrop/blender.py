@@ -49,7 +49,7 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
     return mat
 
 
-def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical'):
+def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind'):
     decoded=[]; lod_selection=[]
     for p in paths:
         p=Path(p); selection=[]
@@ -59,7 +59,18 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
     all_meshes=[m for _,_,_,meshes in decoded for m in meshes]
     require(bool(all_meshes),'No mesh sections mapped at the requested LOD')
     auxiliary=merged_auxiliary(decoded)
-    frames,exact,default,binds=rest_frames(bones,all_meshes); names=names_for(bones)
+    require(rig_mode in ('bind','affine'),'invalid rig mode')
+    names=names_for(bones);nodes=None;mesh_maps={}
+    if rig_mode=='affine':
+        from .affine_rig import build_plan,evaluate
+        nodes,maps,default=build_plan(bones,all_meshes,names)
+        frames=[n.rest.tolist() for n in nodes];exact=default;binds={}
+        mesh_maps={id(m):mp for m,mp in zip(all_meshes,maps)}
+        expected_poses,_=evaluate(nodes)
+        rig_names=[n.name for n in nodes];parents=[n.parent for n in nodes]
+    else:
+        frames,exact,default,binds=rest_frames(bones,all_meshes)
+        rig_names=names;parents=[b.parent for b in bones]
     root=Path(textures) if textures else decoded[0][0].parent
     require(root.is_dir(),'texture root does not exist'); mapfile=root/'snowdrop_materials.json'
     mapping=json.loads(mapfile.read_text(encoding='utf-8')) if mapfile.is_file() else {}
@@ -76,20 +87,21 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         arm=bpy.data.armatures.new(col.name+'_Rig');arms.append(arm);rig=bpy.data.objects.new(arm.name,arm);objects.append(rig);col.objects.link(rig);rig.show_in_front=True;arm.display_type='STICK'
         for obj in selected: obj.select_set(False)
         rig.select_set(True);context.view_layer.objects.active=rig;bpy.ops.object.mode_set(mode='EDIT')
-        children=[[] for b in bones]
-        for i,b in enumerate(bones):
-            if b.parent>=0:children[b.parent].append(i)
+        children=[[] for _ in parents]
+        for i,p in enumerate(parents):
+            if p>=0:children[p].append(i)
         edits=[]
         for i,m in enumerate(mats):
-            e=arm.edit_bones.new(names[i]);edits.append(e); require(e.name==names[i],'bone name collision')
+            e=arm.edit_bones.new(rig_names[i]);edits.append(e); require(e.name==rig_names[i],'bone name collision')
             d=[(mats[j].translation-m.translation).length for j in children[i]]
-            if bones[i].parent>=0:d.append((mats[bones[i].parent].translation-m.translation).length)
+            if parents[i]>=0:d.append((mats[parents[i]].translation-m.translation).length)
             e.head=m.translation;e.tail=e.head+Vector((0,.05,0));e.matrix=m;e.length=max(.002,min((x for x in d if x>1e-6),default=.05))
-        for i,b in enumerate(bones):
-            if b.parent>=0:edits[i].parent=edits[b.parent]
+        for i,p in enumerate(parents):
+            if p>=0:edits[i].parent=edits[p]
         bpy.ops.object.mode_set(mode='OBJECT')
         for i,b in enumerate(bones):
-            bone=arm.bones[names[i]];bone['source_index']=i;bone['source_name']=b.name;bone['source_local_matrix']=list(b.matrix);bone['source_bind_global']=[v for row in exact[i] for v in row]
+            bone=arm.bones[names[i]];bone['source_index']=i;bone['source_name']=b.name;bone['source_local_matrix']=list(b.matrix);bone['source_rest_global']=[v for row in frames[i] for v in row]
+            if nodes is None:bone['source_bind_global']=[v for row in exact[i] for v in row]
             bone['source_reference_global']=[v for row in default[i] for v in row]
             if i in binds:bone['source_inverse_bind']=[v for row in binds[i] for v in row]
             if i not in binds and i in auxiliary:bone['source_auxiliary_inverse']=[v for row in auxiliary[i] for v in row]
@@ -100,7 +112,24 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
             collections[category].assign(arm.bones[names[i]])
         for category,collection in collections.items():
             collection.is_visible=category not in ('Correctives','Technical')
-        rig['snowdrop_rig_mode']='Neutral bind-space rig; affine scale/shear retained as metadata, not Blender rest transforms'
+        if nodes is None:
+            rig['snowdrop_rig_mode']='Neutral bind-space rig; affine scale/shear retained as metadata, not Blender rest transforms'
+        else:
+            helpers=arm.collections.new('Snowdrop deform helpers')
+            for i,n in enumerate(nodes):
+                bone=arm.bones[n.name];bone.use_deform=n.deform;bone.inherit_scale='FULL';bone.use_inherit_rotation=True;bone.use_local_location=True
+                if i>=len(bones):
+                    helpers.assign(bone);bone['source_index']=n.source_index
+                pb=rig.pose.bones[n.name];pb.rotation_mode='QUATERNION'
+                pb.matrix_basis=basis@Matrix(n.basis.tolist())@basis.inverted()
+            helpers.is_visible=False
+            context.view_layer.update()
+            evaluated=rig.evaluated_get(context.evaluated_depsgraph_get())
+            for n,expected in zip(nodes,expected_poses):
+                actual=evaluated.pose.bones[n.name].matrix
+                target=basis@Matrix(expected.tolist())@basis.inverted()
+                require(max(abs(actual[i][j]-target[i][j]) for i in range(4) for j in range(4))<1e-4,'affine pose validation failed: '+n.name)
+            rig['snowdrop_rig_mode']='Experimental source-pose controls and per-bind deform chains'
         for section in sections:
                 path,m=section.path,section.mesh
                 mesh=bpy.data.meshes.new(m.name);mesh_data.append(mesh);positions=[axis@Vector(v) for v in m.positions];mesh.from_pydata(positions,[],m.triangles);require(not mesh.validate(),'Blender changed source topology');mesh.update()
@@ -121,7 +150,9 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                 groups={}
                 for vi,row in enumerate(m.weights):
                     for bi,w in row:
-                        if bi not in groups:groups[bi]=obj.vertex_groups.new(name=names[bi])
+                        if bi not in groups:
+                            group_name=names[bi] if nodes is None else nodes[mesh_maps[id(m)][bi]].name
+                            groups[bi]=obj.vertex_groups.new(name=group_name)
                         groups[bi].add([vi],w,'REPLACE')
                 if morphs and m.morphs:
                     obj.shape_key_add(name='Basis',from_mix=False)
@@ -160,6 +191,7 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     files:CollectionProperty(type=bpy.types.OperatorFileListElement);directory:StringProperty(subtype='DIR_PATH')
     lod_mode:EnumProperty(name='LOD selection',items=[('logical','Logical','Use each mesh packed logical LOD map'),('physical','Physical','Select a physical record, clamping shorter sections')],default='logical')
     lod:IntProperty(name='LOD',default=0,min=0,max=7)
+    rig_mode:EnumProperty(name='Rig mode',items=[('bind','Neutral bind','Existing neutral bind-space rig'),('affine','Source pose (experimental)','Affine source controls and per-bind deform chains')],default='bind')
     morphs:BoolProperty(name='Experimental morph targets',default=True)
     deduplicate:BoolProperty(name='Deduplicate identical sections',default=True)
     show_alternates:BoolProperty(name='Show helicopter alternatives',default=False)
@@ -168,11 +200,11 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     textures:StringProperty(name='Texture directory',subtype='DIR_PATH')
     def execute(self,context):
         paths=[Path(self.directory)/f.name for f in self.files] or [Path(self.filepath)]
-        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode)
+        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode)
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         for obj in context.selected_objects: obj.select_set(False)
         rig.select_set(True);context.view_layer.objects.active=rig
-        self.report({'WARNING'},f'Experimental bind-space rig and morphs; {len(warnings)} material warnings');return {'FINISHED'}
+        self.report({'WARNING'},f'Experimental {self.rig_mode} rig and morphs; {len(warnings)} material warnings');return {'FINISHED'}
 
 def menu(self,context):self.layout.operator(IMPORT_SCENE_OT_snowdrop.bl_idname,text='Snowdrop Character (.mmb)')
 def register():bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop);bpy.types.TOPBAR_MT_file_import.append(menu)

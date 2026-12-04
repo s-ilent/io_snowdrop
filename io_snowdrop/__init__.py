@@ -1,5 +1,5 @@
 """Snowdrop Blender Tools: modern character importer."""
-bl_info = {'name':'Snowdrop Blender Tools','author':'Snowdrop Blender Tools contributors','version':(0,31,0),'blender':(4,5,0),'location':'File > Import','category':'Import-Export','description':'Experimental Rayman MMB22–24 character importer'}
+bl_info = {'name':'Snowdrop Blender Tools','author':'Snowdrop Blender Tools contributors','version':(0,32,0),'blender':(4,5,0),'location':'File > Import','category':'Import-Export','description':'Experimental Rayman MMB22–24 character importer'}
 
 def register():
     from . import blender
