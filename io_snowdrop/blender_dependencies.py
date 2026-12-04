@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import bpy
+from .jsontext import json_text
 from bpy.props import StringProperty
 from bpy_extras.io_utils import ImportHelper
 from .dependencies import discover, local_resolver
@@ -17,7 +18,7 @@ def capture_local(path, resource_root):
 
 
 def persist(snapshot, name):
-    payload = json.dumps(snapshot, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+    payload = json_text(snapshot)
     txt = bpy.data.texts.new(name + ' | dependency source.json')
     try:
         txt.write(payload)

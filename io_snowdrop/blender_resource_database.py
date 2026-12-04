@@ -2,6 +2,7 @@
 import json
 from pathlib import Path, PurePosixPath
 import bpy
+from .jsontext import json_text
 from bpy.props import StringProperty, EnumProperty
 from bpy_extras.io_utils import ImportHelper
 from .resource_database import ResourceDatabase
@@ -20,7 +21,7 @@ def import_database_record(filename, resource_path, kind='source'):
              'dataset':db.dataset,'path':resource_path,'representation':selected,
              'document':db.document(resource_path,kind),'outgoing':db.outgoing(resource_path,kind),
              'incoming':db.incoming(resource_path)}
-    payload=json.dumps(row,ensure_ascii=False,allow_nan=False,separators=(',',':'))
+    payload=json_text(row)
     txt=bpy.data.texts.new(PurePosixPath(resource_path).name+' | database source.json')
     try:
         txt.write(payload);txt.use_fake_user=True

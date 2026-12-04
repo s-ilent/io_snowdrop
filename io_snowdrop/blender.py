@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import bpy
+from .jsontext import json_text
 from bpy.props import BoolProperty, CollectionProperty, IntProperty, StringProperty, EnumProperty
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Matrix, Vector
@@ -218,7 +219,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         if native_graph:
             col['source_visuals_graph']=str(native_graph)
             txt=bpy.data.texts.new(col.name+' | BV2 source.json');texts.append(txt)
-            txt.write(json.dumps(source_documents.snapshot(),ensure_ascii=False,allow_nan=False,separators=(',',':')))
+            txt.write(json_text(source_documents.snapshot()))
             txt.use_fake_user=True;col['snowdrop_source_document_text']=txt.name
         if dependency_source is not None:
             from .blender_dependencies import persist
@@ -227,7 +228,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         model_texts=[]
         for p,source in model_sources:
             txt=bpy.data.texts.new(p.name+' | MMB source.json');texts.append(txt)
-            txt.write(json.dumps(source,ensure_ascii=False,allow_nan=False,separators=(',',':')))
+            txt.write(json_text(source))
             txt.use_fake_user=True
             model_texts.append({'path':str(p),'text':txt.name,'sha256':source['sha256']})
         col['snowdrop_source_model_texts']=json.dumps(model_texts,ensure_ascii=False)

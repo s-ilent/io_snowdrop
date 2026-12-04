@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import bpy
+from .jsontext import json_text
 from bpy.props import StringProperty
 from bpy_extras.io_utils import ImportHelper
 from .animation_source import capture
@@ -11,7 +12,7 @@ def import_animation_source(path, *, raw=None):
     path = Path(path)
     source = capture(path.read_bytes() if raw is None else raw)
     source['path'] = str(path)
-    payload = json.dumps(source, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+    payload = json_text(source)
     txt = bpy.data.texts.new(path.name + ' | ANIM source.json')
     try:
         txt.write(payload)

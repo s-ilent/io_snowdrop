@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import bpy
+from .jsontext import json_text
 from bpy.props import StringProperty
 from bpy_extras.io_utils import ImportHelper
 from .mphys import capture
@@ -9,7 +10,7 @@ from .mphys import capture
 
 def import_physics_source(path):
     path=Path(path);row=capture(path.read_bytes());row['path']=str(path)
-    payload=json.dumps(row,ensure_ascii=False,allow_nan=False,separators=(',',':'))
+    payload=json_text(row)
     txt=bpy.data.texts.new(path.name+' | physics source.json')
     try:
         txt.write(payload);txt.use_fake_user=True
