@@ -6,7 +6,7 @@ from bpy.props import BoolProperty, CollectionProperty, IntProperty, StringPrope
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Matrix, Vector
 from .mmb24 import decode, FormatError, require
-from .rig import rest_frames,names_for
+from .rig import rest_frames,names_for,shared_skeleton
 from .assembly import assemble
 
 
@@ -52,8 +52,7 @@ def material_for(mesh, root, roles, created, images, warnings):
 
 def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True):
     decoded=[(Path(p),*decode(Path(p).read_bytes(),lod)) for p in paths]
-    require(bool(decoded),'no model selected'); bones=decoded[0][1]
-    require(all(b==bones for _,b,_,_ in decoded),'selected files have different skeletons; import separately')
+    bones=shared_skeleton(decoded)
     all_meshes=[m for _,_,_,meshes in decoded for m in meshes]
     frames,exact,default,binds=rest_frames(bones,all_meshes); names=names_for(bones)
     root=Path(textures) if textures else decoded[0][0].parent
@@ -109,7 +108,9 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                     obj['snowdrop_morph_mode']='Experimental direct half4 XYZ delta; corrective driver graph not reconstructed'
                 mod=obj.modifiers.new('Snowdrop skin','ARMATURE');mod.object=rig;mod.use_deform_preserve_volume=False
                 mesh.materials.append(material_for(m,root,section.roles,materials,images,warnings))
-        col['source_auxiliary_transforms_hex']=decoded[0][2].hex();col['source_material_warnings']=json.dumps(warnings)
+        col['source_auxiliary_transforms_hex']=decoded[0][2].hex()
+        col['source_auxiliary_tables']=json.dumps([{'path':str(p),'indices':[b.auxiliary_index for b in bs],'records_hex':aux.hex()} for p,bs,aux,_ in decoded])
+        col['source_material_warnings']=json.dumps(warnings)
         context.view_layer.update(); return col,rig,warnings
     except Exception:
         if context.object and context.object.mode=='EDIT':bpy.ops.object.mode_set(mode='OBJECT')

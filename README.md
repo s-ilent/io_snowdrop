@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.18.1 (experimental)
+# Snowdrop Blender Tools — v0.19.0 (experimental)
 
 Modern MMB24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
 
@@ -50,7 +50,7 @@ Use `--inventory-only` to inspect the plans without archive data. Omit `--png` t
 
 `blender -b --factory-startup --python-exit-code 1 --python tests/blender_character.py -- body.mmb hair.mmb [texture_dir]`
 
-For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 28 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
+For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 35 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
 
 For the detailed offline acceptance procedure, fixture hashes, numerical tolerances, and reporting requirements, see [Local Rayman acceptance](research/local_validation.md). The expanded character gate accepts `--report` and `--save-blend` after its positional arguments. No automated CI is used.
 
@@ -61,3 +61,15 @@ With parts 318 and 370 available, omit --png and use --full-mips:
 `python snowdrop_dds.py sdf.sdftoc extracted_dds --include '*chr_rayman_01/textures/*.dds' --allow-bc1 --full-mips --report full_mips.json`
 
 All 12 Rayman textures and 138 mip levels decoded locally. The original compressed blocks are preserved. See [full-mip notes](research/full_mips.md). For the current Blender preview, PNG remains the most portable option.
+
+## Prepare Rayman in one command
+
+With libzstd and Pillow installed, and the local TOC plus archive parts 62, 237 and 370:
+
+```sh
+python prepare_rayman.py /path/to/sdf.sdftoc rayman_ready
+```
+
+Select both MMB files from the new folder in Blender; textures are discovered in that same folder. The preset extracts two exact models and twelve PNGs, including the four validated provisional BC1 formats, validates a shared skeleton and bind frames, and writes a SHA-256 manifest with geometry counts. It refuses an existing output directory and stages the output until validation succeeds. Full mip DDS extraction still uses part 318 separately. All 14 files matched the previous private fixture bundles byte-for-byte.
+
+Important fix: core skeleton data is identical between realtime body and hair but their file-local auxiliary indices differ. Shared auxiliary records are checked by bone, not index. Both original auxiliary tables and index mappings are preserved in collection metadata. See [shared skeleton notes](research/shared_skeleton.md). Previous revisions rejected the actual body/hair pair at the overly strict equality check; use v0.19.0 or later for the local character gate. Native Blender validation remains pending; no CI.

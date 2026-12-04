@@ -51,3 +51,27 @@ def names_for(bones):
             s=f'_{i}_{j}'; name=base.encode()[:63-len(s)].decode('utf-8','ignore')+s; j+=1
         used.add(name); names.append(name)
     return names
+
+
+def shared_skeleton(decoded):
+    """Check the common skeleton independently of file-local auxiliary indices.
+
+    Overlapping auxiliary records must agree byte-for-byte; preserve the original
+    file-local mappings rather than interpreting their currently unknown purpose.
+    """
+    require(bool(decoded),'no model selected')
+    bones=decoded[0][1]
+    signature=[(b.name,b.parent,b.matrix) for b in bones]
+    records={}
+    for path,other,aux,_ in decoded:
+        require([(b.name,b.parent,b.matrix) for b in other]==signature,
+                'selected files have different skeletons: '+str(path))
+        for i,b in enumerate(other):
+            j=b.auxiliary_index
+            if j==65535: continue
+            require(0<=j and (j+1)*48<=len(aux),'invalid auxiliary index')
+            record=aux[j*48:(j+1)*48]
+            require(i not in records or records[i]==record,
+                    'conflicting auxiliary transforms for '+b.name)
+            records[i]=record
+    return bones

@@ -1,0 +1,5 @@
+# Shared skeleton compatibility and preparation (v0.19)
+
+An end-to-end extraction of the actual Rayman 01 body and hair exposed a bug: comparing full Bone dataclasses rejects the pair because the auxiliary_index field is file-local. All 250 names, parent indices and 16-float matrices are identical. 211 auxiliary index fields differ. Body has 58 48-byte auxiliary records; hair has 206. The 50 bones with records in both files have exactly identical records. Union contains 214 records. Keep core comparison exact, require matching overlapping auxiliary bytes, preserve per-source indices and records independently. Shared inverse bind checks remain unchanged.
+
+The local prepare_rayman.py run parsed the actual TOC and extracted exactly two MMBs and twelve PNGs. All 14 SHA-256 hashes match the earlier private model/texture validation bundles. Assembly yields 250 bones, 10 meshes, 35,949 vertices, 58,305 triangles, and 42 morph channels. 35/35 local standalone tests pass; syntax compilation passes. The expanded real Blender gate has not been run here. This fixes a demonstrated pre-Blender blocker, not proof of visual parity. No game data is committed. No CI used.
