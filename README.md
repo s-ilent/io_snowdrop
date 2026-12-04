@@ -1,6 +1,6 @@
-# Snowdrop Blender Tools — v0.24.0 (experimental)
+# Snowdrop Blender Tools — v0.25.0 (experimental)
 
-Modern MMB22/MMB24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
+Modern MMB22–24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
 
 ## Install
 
@@ -33,7 +33,7 @@ The extractor uses libzstd (a system shared library); only observed WEST v43 cod
 
 `blender -b --factory-startup --python-exit-code 1 --python tests/blender_smoke.py`
 
-Run these scripts locally; the automatic workflow has been removed. The previous synthetic Blender 4.5.0 test passed, but the current version has not been tested inside Blender. Real-character Blender validation is still outstanding. The standalone tests cover synthetic data, and the private local corpus was audited separately: 35/36 complete models decode all available LODs; 34/36 also produce rest frames. This includes realtime/worldmap Rayman, costume-shop body and hair, costume 04 and 12. One model remains undecoded (MMB23); Teensie Ride decodes all geometry but has conflicting per-mesh inverse binds. No asset binaries are included. No claim of real-character visual parity until the real model checks pass.
+Run these scripts locally; the automatic workflow has been removed. The previous synthetic Blender 4.5.0 test passed, but the current version has not been tested inside Blender. Real-character Blender validation is still outstanding. The standalone tests cover synthetic data, and the private local corpus was audited separately: 36/36 complete models decode all available physical LODs; 35/36 also produce rest frames. This includes realtime/worldmap Rayman, costume-shop body and hair, costume 04 and 12. Teensie Ride decodes all geometry but has conflicting per-mesh inverse binds. No asset binaries are included. No claim of real-character visual parity until the real model checks pass.
 
 ## STF2 textures (experimental)
 
@@ -50,7 +50,7 @@ Use `--inventory-only` to inspect the plans without archive data. Omit `--png` t
 
 `blender -b --factory-startup --python-exit-code 1 --python tests/blender_character.py -- body.mmb hair.mmb [texture_dir]`
 
-For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 56 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
+For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 59 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
 
 For the detailed offline acceptance procedure, fixture hashes, numerical tolerances, and reporting requirements, see [Local Rayman acceptance](research/local_validation.md). The expanded character gate accepts `--report` and `--save-blend` after its positional arguments. No automated CI is used.
 
@@ -85,3 +85,5 @@ MMB-02 extends index-only rigid skinning to the GPU deformation source stream, i
 MMB-03 corrects the non-GPU LOD count/map field widths. All 34 complete MMB24 models now decode at every physical LOD. Logical LOD selection remains a separate task. See [validation](research/mmb03_lod_header.md).
 
 MMB-04 supports the observed MMB22 skeleton layout: parent indices without per-bone auxiliary indices or an auxiliary transform table. The shared weighted mesh decoder remains unchanged. Spikyhand body passes all four LODs. See [validation](research/mmb04_version22.md).
+
+MMB-05 supports the observed MMB23 skeleton framing shared with MMB22. Squirrel's three mesh sections decode at all four physical LODs, including six-influence weights. All 36 complete corpus models now decode; secondary payloads and other documented format gaps remain open. See [validation](research/mmb05_version23.md).

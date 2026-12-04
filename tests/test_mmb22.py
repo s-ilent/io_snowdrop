@@ -43,7 +43,7 @@ class MMB22Tests(unittest.TestCase):
     def test_truncated(self):
         with self.assertRaises(FormatError):decode(version22()[:-1])
 
-    def test_version23_not_accidentally_accepted(self):
-        data=bytearray(version22());data[3]=23
-        with self.assertRaisesRegex(FormatError,'expected MMB22 or MMB24'):
+    def test_version21_not_accidentally_accepted(self):
+        data=bytearray(version22());data[3]=21
+        with self.assertRaisesRegex(FormatError,'expected MMB22, MMB23 or MMB24'):
             headers(data)
