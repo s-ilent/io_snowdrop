@@ -22,7 +22,8 @@ Status: DONE = implemented and evidenced within stated scope; OPEN = actionable;
 | MMB-06 | DONE (observed corpus) | Inventory and enforce all 28 observed descriptor layouts across 186 meshes; previously unchecked GPU output declarations now validated. | All observed source attribute schemas accepted; detailed descriptor diagnostics. No actual unskinned, 32-bit-index, zero-UV or other vertex format samples. Further semantic interpretation remains MMB-10/12. See research/mmb06_vertex_schema.md. |
 | MMB-07 | DONE (selection) | Eight-entry logical mapping implemented and validated across all 186 mesh headers and 288 model/logical-level combinations. Blender defaults to logical mode; physical mode preserved. Unmapped sections explicitly reported. | Runtime policy and distance thresholds remain MMB-07b; see research/mmb07_logical_lod.md. |
 | MMB-07b | OPEN | Runtime LOD thresholds, exact engine behavior of nibble 15, and simultaneous all-LOD Blender import not implemented. | Identify threshold/visibility behavior from actual engine data; implement all-LOD import if required by release workflow. |
-| MMB-08 | OPEN | MMBP/RTLO/BNDS/BNDV blocks skipped | Parse framing, payload, meaning; account for all block bytes. |
+| MMB-08 | DONE (framing and bounds) | MMBP directory, BNDS UV rectangles and BNDV oriented boxes decoded. RTLO words and HRCC empty marker parsed. All observed payload bytes consumed. | Runtime meaning of RTLO/HRCC remains MMB-08b; see research/mmb08_property_blocks.md. |
+| MMB-08b | OPEN | RTLO per-section zero words, HRCC empty marker: runtime semantics unresolved. | Find nonzero RTLO samples or relevant engine consumers; establish marker purpose. |
 | MMB-09 | OPEN | Non-GPU seven-word secondary LOD record/payload range-checked but not decoded | Determine data layout and relation to primary streams. |
 | MMB-10 | PARTIAL | GPU 16-byte per-vertex secondary span: only UV0 first four bytes checked; remaining twelve ignored. GPU primary stream 0 declares 24 bytes per vertex but contains only 0 or 8 bytes total; schema now checked by MMB-06, strongly suggesting runtime output. | Interpret all meaningful fields, stream correspondence and runtime-only layout. |
 | MMB-11 | OPEN | Unknown header words, flags, post-palette/GPU extra words, LOD record fields, optional float/word fields, final six floats, bounds, padding, extent/chunk boundary and trailing data | Byte-range ledger with decoded, verified padding, runtime-only or unresolved classifications; expose useful data. |
@@ -115,7 +116,7 @@ Other indexed resource categories have no complete supplied sample and are not s
 
 ## Release gates and execution order
 
-1. MMB-01/02/03/04/05/06/13 completed for observed corpus; MMB-07 selection completed; next MMB-08. Record actual attributes and downstream failures.
+1. MMB-01/02/03/04/05/06/13 completed for observed corpus; MMB-07 selection completed; MMB-08 framing and bounds completed; next MMB-09. Record actual attributes and downstream failures.
 2. Account for ignored MMB fields (07–12), auxiliary transforms (RIG-01/02) and inline morph interpretation (MORPH-01). In parallel decode available BV2/Juice, then native associations.
 3. Material shader resources and texture-backed morphs as available. Validate actual textured import. Do not invent source data.
 4. Animation reader and Actions; other character resource links.

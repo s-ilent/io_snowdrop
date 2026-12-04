@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.27.0 (experimental)
+# Snowdrop Blender Tools — v0.28.0 (experimental)
 
 Modern MMB22–24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
 
@@ -50,7 +50,7 @@ Use `--inventory-only` to inspect the plans without archive data. Omit `--png` t
 
 `blender -b --factory-startup --python-exit-code 1 --python tests/blender_character.py -- body.mmb hair.mmb [texture_dir]`
 
-For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 71 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
+For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 78 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
 
 For the detailed offline acceptance procedure, fixture hashes, numerical tolerances, and reporting requirements, see [Local Rayman acceptance](research/local_validation.md). The expanded character gate accepts `--report` and `--save-blend` after its positional arguments. No automated CI is used.
 
@@ -91,3 +91,5 @@ MMB-05 supports the observed MMB23 skeleton framing shared with MMB22. Squirrel'
 MMB-06 inventories and checks all observed vertex descriptor schemas, including GPU primary output declarations. All 36 corpus models and 141 model-LOD results remain unchanged. See [vertex schema audit](research/mmb06_vertex_schema.md). Unknown formats or unexpected semantic/channel/stream declarations are rejected with descriptor offsets rather than silently ignored. Uninterpreted secondary payloads remain on the backlog.
 
 MMB-07 implements logical LOD selection in the Blender importer and optional logical mode in the decoder (`decode(data, lod, lod_mode='logical', selection=report)`, where `report` is an empty list). Physical decoder mode remains the default for compatibility. All 288 model/logical-level combinations and 141 previous physical combinations were verified locally. Runtime distance thresholds and the precise engine policy for unmapped entries remain unresolved. See [LOD mapping research](research/mmb07_logical_lod.md).
+
+MMB-08 decodes the pre-geometry MMBP property directory, including per-channel UV bounds (BNDS) and oriented bounding boxes (BNDV). RTLO words and HRCC markers are structurally parsed, with runtime meaning unresolved. Typed source-space properties are available in mesh metadata; `headers(data, properties=report)` additionally exposes the directory layout. See [property block research](research/mmb08_property_blocks.md).

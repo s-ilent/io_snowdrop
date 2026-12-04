@@ -81,7 +81,52 @@ def lod_plan(hs, lod, mode='physical'):
     return [min(lod,len(h['lods'])-1) for h in hs]
 
 
-def headers(data):
+def property_blocks(data, start, end, meshes):
+    """Decode the bounded pre-geometry MMBP property directory.
+
+    BNDS is per-UV min/max; BNDV is center and three scaled box axes.
+    RTLO words and the empty HRCC marker have unresolved runtime meaning.
+    """
+    if start==end:
+        return {'blocks':[], 'sections':[{} for _ in meshes]}
+    r=Reader(memoryview(data)[start:end])
+    size,count=r.read('2I')
+    require(size==end-start and count<=(size-12)//16,'invalid MMBP directory size/count')
+    report={'offset':start,'size':size,'blocks':[], 'sections':[{} for _ in meshes]}
+    seen=set()
+    for _ in range(count):
+        offset=start+r.pos
+        marker,tag,version,length=r.read('4s4sII')
+        require(marker==b'MMBP' and version in (0,1) and length>=16,
+                f'invalid MMBP block at 0x{offset:x}')
+        require(tag not in seen,f'duplicate MMBP tag {tag!r}');seen.add(tag)
+        body=Reader(r.take(length-16))
+        if tag==b'BNDS':
+            for mesh,section in zip(meshes,report['sections']):
+                n=body.one('B')
+                require(n==len(mesh['scales']),'BNDS UV count mismatch')
+                bounds=[body.read('4f') for _ in range(n)]
+                require(all(all(map(math.isfinite,b)) and b[0]<=b[2] and b[1]<=b[3] for b in bounds),'invalid BNDS UV bounds')
+                section['uv_bounds']=bounds
+        elif tag==b'BNDV':
+            for section in report['sections']:
+                values=body.read('12f')
+                require(all(map(math.isfinite,values)),'nonfinite BNDV box')
+                section['oriented_bounds']={'center':values[:3],'half_axes':(values[3:6],values[6:9],values[9:12])}
+        elif tag==b'RTLO':
+            for section in report['sections']:
+                section['rtlo_word']=body.one('I')
+        elif tag==b'HRCC':
+            pass  # Only an empty marker has been observed.
+        else:
+            raise FormatError(f'unsupported MMBP tag {tag!r} at 0x{offset:x}')
+        require(body.pos==len(body.data),f'unconsumed MMBP {tag!r} payload')
+        report['blocks'].append({'tag':tag.decode('ascii'),'version':version,'offset':offset,'size':length})
+    require(bytes(r.take(4))==b'EoPD' and r.pos==len(r.data),'invalid MMBP directory terminator')
+    return report
+
+
+def headers(data, *, properties=None):
     r=Reader(data); magic=bytes(r.take(4)); require(magic in (b'MMB\x16',b'MMB\x17',b'MMB\x18'),'expected MMB22, MMB23 or MMB24'); version=magic[3]
     extent,opaque,n=r.read('3I'); require(16<=extent<=len(data) and n<=65535,'invalid header')
     bones=[]
@@ -158,6 +203,10 @@ def headers(data):
                 if q: r.span(q[-2],q[-1]); spans.append((q[-2],q[-2]+q[-1]))
         hs.append(dict(name=name,bounds=bounds,palette=palette,attrs=attrs,source=source,strides=strides,source_stride=sw[0],scales=scales,lods=lods,names=names,gpu=gpu,lodmap=lodmap,word=word,optional=optval,post=post))
     end=r.pos; spans.sort(); require(all(a>=end and (i==0 or a>=spans[i-1][1]) for i,(a,b) in enumerate(spans)),'overlapping geometry ranges')
+    report=property_blocks(data,end,spans[0][0],hs)
+    for h,section in zip(hs,report['sections']):
+        if section: h['properties']=section
+    if properties is not None: properties.update(report)
     return bones,auxiliary,hs
 
 def decode(data,lod=0, *, source_name=None, lod_mode='physical', selection=None):
@@ -207,6 +256,7 @@ def _decode(data,lod,lod_mode,selection):
                 morph[name].append(delta[:3])
         idx=struct.unpack_from(f'<{ni}H',data,start+si-s0); require(max(idx)<n,'triangle index out of range')
         out.append(Mesh(h['name'],pos,list(zip(idx[::3],idx[1::3],idx[2::3])),norms,tang,uv,colors,weights,palette,morph,dict(lod=j,gpu=gpu,primary=p,secondary=q,bounds=h['bounds'],morph_interpretation='experimental direct half4 xyz delta')))
+        if 'properties' in h: out[-1].metadata['properties']=h['properties']
     if selection is not None:
         selection.extend({'mesh':h['name'],'physical_lod':j,'packed_map':h['lodmap']}
                          for h,j in zip(hs,plan))
