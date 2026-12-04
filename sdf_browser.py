@@ -43,7 +43,7 @@ class Window(QMainWindow):
     def __init__(self):
         super().__init__();self.setWindowTitle('Snowdrop SDF Extractor');self.resize(1280,850)
         self.settings=QSettings('SnowdropTools','SDFExtractor')
-        self.catalog=None;self.task=None;self.plan_data=None;self.result_entries=[]
+        self.catalog=None;self.task=None;self.plan_data=None;self.result_entries=[];self.path_buttons=[]
         central=QWidget();self.setCentralWidget(central);layout=QVBoxLayout(central)
         title=QLabel('Snowdrop SDF Extractor');title.setStyleSheet('font-size: 22px; font-weight: 600')
         layout.addWidget(title)
@@ -95,7 +95,7 @@ class Window(QMainWindow):
         self.cancel_button=QPushButton('Cancel');self.cancel_button.clicked.connect(self.cancel_task)
         status.addWidget(self.status,1);status.addWidget(self.progress);status.addWidget(self.cancel_button)
         self.controls=[self.toc,self.root,self.output,self.open_button,self.query,self.kind,self.search_button,self.results,
-                       self.related,self.animations,self.bc1,self.mode,self.plan_button,self.plan_table,self.all_button,self.none_button,self.extract_button]
+                       self.related,self.animations,self.bc1,self.mode,self.plan_button,self.plan_table,self.all_button,self.none_button,self.extract_button,*self.path_buttons]
         for w in (self.related,self.animations,self.bc1):w.toggled.connect(self.invalidate_plan)
         self.mode.currentIndexChanged.connect(self.invalidate_plan)
         self.root.textChanged.connect(self.invalidate_catalog);self.toc.textChanged.connect(self.invalidate_catalog)
@@ -103,7 +103,7 @@ class Window(QMainWindow):
 
     def path_row(self,edit,label,callback,extra=None):
         w=QWidget();l=QHBoxLayout(w);l.setContentsMargins(0,0,0,0);l.addWidget(edit,1)
-        b=QPushButton(label);b.clicked.connect(callback);l.addWidget(b)
+        b=QPushButton(label);b.clicked.connect(callback);l.addWidget(b);self.path_buttons.append(b)
         if extra:l.addWidget(extra)
         return w
 
