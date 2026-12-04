@@ -147,3 +147,8 @@ First usable character release requires all observed character mesh variants in 
 ## v0.45 candidate: recursive graph dependency discovery
 
 - New bounded path-candidate traversal with raw and indexed graph records, no execution. Optional exact-root character shadergraph resolution and source-only graph import. Non-graph references are inventory-only; candidate edges do not assert runtime semantics. Real Rayman graph walk: 12 decoded documents, 4,586 records, 38 identities and 74 candidate edges (69 literal, five sidecar). Missing external normal-transform compound is in part 10. Next Juice source decoding; native Blender and full repository gates pending. All-LOD ingestion remains deferred.
+
+## v0.46 candidate: Juice source ingestion
+
+- DOC-02: observed Juice metadata dialect implemented, 29,714 extracted entries / 159 distinct payloads all structurally decoded and exact bytes retained. Source-only Blender importer and corpus audit tool. Fruit schema loading and other Juice dialects are open. 161 PhysFileDescription records refer to 141 distinct .mphys paths; 134 paths differ from indexed case only. Preserve spelling; explicit collision-checked casefold resolution is future work. Two referenced Fruit schemas indexed in parts 22 and 40. Next ANIM-04, then PHY-01. Candidate native gate pending; no LOD changes.
+- User-provided Codex native v0.42 acceptance at e93cd76: 143/143 standalone, smoke, neutral, affine Rayman/Teensie, acting_angry Action and facial gate passed (42 slots, driver 1.1e-7, vertex 8.1e-7). This is a new accepted baseline, not a gate for v0.43–0.46. See research/local_validation_v042.md.

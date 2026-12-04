@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.45.0 candidate (experimental)
+# Snowdrop Blender Tools — v0.46.0 candidate (experimental)
 
 A source-driven character importer for the observed modern Snowdrop MMB22–24 formats, developed against Rayman Legend Untold. The addon imports extracted assets; no game assets are distributed.
 
@@ -34,3 +34,5 @@ Selected-LOD MMB source snapshots are now written per input file, before dedupli
 Animation Source (.anim) imports exact original bytes and typed ANIM/ACL records without a rig; Action imports link a persistent source Text. Unsupported codecs are archived with diagnostic, not converted.
 
 Snowdrop Graph Source (BV2) recursively archives graph documents from a selected extracted resource root without creating scene objects. Character import optionally uses that root for exact shadergraph paths and persists the dependency manifest. The old adjacent-shader workflow is retained when no root is specified.
+
+Snowdrop Juice Source (.juice) preserves original bytes, ordered nested statements, lexical values, source locations and include/path candidates. No Fruit schema execution or scene conversion. The available Juice corpus was structurally decoded (159 distinct payloads across 29,714 resources); other dialects are not claimed. Native v0.42 acceptance has since been reported, including facial gate; candidate stack remains unvalidated in Blender.
