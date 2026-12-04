@@ -12,7 +12,7 @@ def layout_word(reader, *, skinned, gpu):
 
 def has_meshlets(flag, word, *, skinned):
     # Barbara realtime hair has flag 0, but the same skinned layout kind 2.
-    return (flag in (0,4) and word >> 16 == 2) if skinned else (flag == 4 and word == 2)
+    return (flag in (0,4) and word >> 16 == 2) if skinned else (flag in (0,4) and word == 2)
 
 
 def index_width(mode, gpu):
@@ -38,3 +38,18 @@ def uv_value(fmt, raw, scale):
     require(fmt == 8 and math.isfinite(scale) and scale == 0 and all(map(math.isfinite, raw)),
             'unsupported float UV encoding')
     return tuple(raw)
+
+
+def color_words(reader):
+    """Counted u32 words; interpretation as default colors is unproven."""
+    count=reader.one('B')
+    require(count<=4,'unsupported vertex color word count')
+    return reader.read(f'{count}I')
+
+
+def float_geometry(position, normal, tangent):
+    """Observed static float3 position/normal and float4 tangent."""
+    require(len(position)==3 and len(normal)==3 and len(tangent)==4 and
+            all(map(math.isfinite,position+normal+tangent)) and abs(tangent[3])==1,
+            'invalid float geometry')
+    return position,normal,tangent

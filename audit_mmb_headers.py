@@ -8,7 +8,7 @@ from snowdrop_archive import read_table, entries
 from snowdrop_extract import get_part, decode_chunk
 from sdf_browser_core import Decoder
 from io_snowdrop.mmb24 import headers, FormatError
-from io_snowdrop.mesh_encoding import read_indices, uv_value
+from io_snowdrop.mesh_encoding import read_indices, uv_value, float_geometry
 
 
 def audit(toc,root):
@@ -39,6 +39,15 @@ def audit(toc,root):
                     n,ni,_,s0,s1,si,start,size,_=p
                     if start+size>len(raw):continue
                     read_indices(raw,start+si-s0,ni,n,h['index_width'])
+                    if h.get('float_geometry'):
+                        def get(key,v):
+                            fmt,stream,offset,st=h['attrs'][key]
+                            return st.unpack_from(raw,start+(s1-s0 if stream else 0)+v*h['strides'][stream]+offset)
+                        for v in range(n):
+                            float_geometry(get((0,0),v),get((4,0),v),get((5,0),v))
+                        counts['float_geometry_records']+=1
+                    if len(h.get('color_words',()))>1:counts['multiple_color_records']+=1
+                    if raw[3]==20:counts['mmb20_primary_records']+=1
                     for i,scale in enumerate(h['scales']):
                         fmt,stream,offset,st=h['attrs'][(7,i)]
                         for v in range(n):

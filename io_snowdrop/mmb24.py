@@ -1,5 +1,5 @@
 """Read observed Rayman MMB24 layouts. No Blender dependency."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 import struct
 
@@ -39,8 +39,9 @@ class Mesh:
     palette: tuple
     morphs: dict
     metadata: dict
+    extra_colors: list = field(default_factory=list)  # Channels 1 onward; colors retains channel 0.
 
-FORMATS={7:'4e',8:'2f',11:'4h',14:'4B',15:'4B',19:'2h',61:'4b'}
+FORMATS={5:'4f',6:'3f',7:'4e',8:'2f',11:'4h',14:'4B',15:'4B',19:'2h',61:'4b'}
 
 def attributes(descriptors, label="descriptor", offset=0):
     attrs={}; widths=[0,0]
@@ -132,12 +133,12 @@ def headers(data, *, properties=None, layout=None, source_fields=False, declared
     All header/property bytes must actually be present. The full decode path never
     supplies declared_size and continues to require every geometry range.
     """
-    from .mesh_encoding import layout_word, has_meshlets, index_width
+    from .mesh_encoding import layout_word, has_meshlets, index_width, color_words
     total_size=len(data) if declared_size is None else declared_size
     require(total_size>=len(data) and (layout is None or total_size==len(data)), 'invalid declared MMB size or incomplete layout audit')
     def geometry_range(start,size):
         require(0<=start<=total_size and 0<=size<=total_size-start,'range outside file')
-    r=Reader(data); magic=bytes(r.take(4)); require(magic in (b'MMB\x16',b'MMB\x17',b'MMB\x18'),'expected MMB22, MMB23 or MMB24'); version=magic[3]
+    r=Reader(data); magic=bytes(r.take(4)); require(magic in (b'MMB\x14',b'MMB\x16',b'MMB\x17',b'MMB\x18'),'expected MMB20, MMB22, MMB23 or MMB24'); version=magic[3]
     extent,opaque,n=r.read('3I'); require(16<=extent<=len(data) and n<=65535,'invalid header')
     ranges=[]
     def mark(start,end,label,status):
@@ -195,12 +196,12 @@ def headers(data, *, properties=None, layout=None, source_fields=False, declared
             mark(lod_start+36,r.pos,name+f' LOD {j} secondary offsets/counts','decoded')
             lods.append((p,q))
         meta_start=r.pos
-        k=r.one('B'); require(1<=k<=8,'invalid float count'); af=r.read(f'{k}f'); opt=r.one('B'); require(opt in (0,1),'invalid optional flag'); optval=r.one('I') if opt else None
+        k=r.one('B'); require(1<=k<=8,'invalid float count'); af=r.read(f'{k}f'); color_defaults=color_words(r); optval=color_defaults[0] if color_defaults else None
         post=r.one('I'); mark(meta_start,r.pos,name+' unknown floats/optional/post words','unresolved'); uv_start=r.pos
         k=r.one('B'); require((1 if gpu else 0)<=k<=8,'invalid UV count'); scales=r.read(f'{k}f')
         strides=r.read('HH'); mode=r.one('I'); index_bytes=index_width(mode,gpu)
         totals=r.read('4I'); require(totals[:3]==tuple(sum(p[i] for p,q in lods) for i in (0,1,7)),'LOD totals disagree')
-        require(totals[3]<=128,'invalid morph count'); names=tuple(r.name() for _ in range(totals[3])); mark(uv_start,r.pos,name+' UV scales/strides/totals/morph names','decoded'); tail=r.read('6f'); mark(r.pos-24,r.pos,name+' unknown final six floats','unresolved')
+        require(totals[3]<=128,'invalid morph count'); names=tuple(r.name() for _ in range(totals[3])); mark(uv_start,r.pos,name+' UV scales/strides/totals/morph names','decoded'); tail_start=r.pos; tail=r.read('6f') if version>=22 else (); mark(tail_start,r.pos,name+' unknown final six floats','unresolved')
         require(len(set(names))==len(names) and all(map(math.isfinite,bounds+af+scales+tail)) and all(s>=0 for s in scales),'invalid mesh metadata')
         label=f'mesh {name!r}'
         attrs,widths=attributes(desc,label+' primary',desc_offset)
@@ -212,7 +213,9 @@ def headers(data, *, properties=None, layout=None, source_fields=False, declared
         # Observed primary/deformation layouts: position and skin in stream 0;
         # normals/tangents in stream 1 for non-GPU, stream 0 for GPU source.
         shading_stream=0 if gpu else 1
-        required={(0,0):(11,0),(4,0):(61,shading_stream),(5,0):(61,shading_stream)}
+        float_frame=not skinned and not gpu and source.get((0,0),(None,))[0]==6
+        required={(0,0):(6 if float_frame else 11,0),(4,0):(6 if float_frame else 61,shading_stream),
+                  (5,0):(5 if float_frame else 61,shading_stream)}
         optional={}
         if skinned:
             required[(3,0)]=(15,0)
@@ -230,15 +233,17 @@ def headers(data, *, properties=None, layout=None, source_fields=False, declared
             require(fmt==19 or (not gpu and fmt==8),label+f': unsupported UV {i} encoding {fmt}')
             require((fmt==19 and scale>0) or (fmt==8 and scale==0),label+f': invalid UV {i} scale')
             uv_required[key]=(fmt,1)
+        color_required={(8,i):(14,1) for i in range(len(color_defaults))}
+        require({key for key in attrs if key[0]==8}==set(color_required),label+': color word/descriptor count mismatch')
         if not gpu:
-            required.update(uv_required); optional[(8,0)]=(14,1)
+            required.update(uv_required); required.update(color_required)
         validate_schema(source,required,optional,label+(' deformation' if gpu else ' primary'),source_offset if gpu else desc_offset)
         require(((2,1) in source)==((3,1) in source),label+': unpaired weights')
         if gpu:
             # Primary stream 0 is a runtime output declaration, not stored vertices.
             primary={(0,0):(11,0),(1,0):(11,0),(4,0):(61,0),(5,0):(61,0)}
-            primary.update(uv_required)
-            validate_schema(attrs,primary,{(8,0):(14,1)},label+' GPU primary',desc_offset)
+            primary.update(uv_required); primary.update(color_required)
+            validate_schema(attrs,primary,{},label+' GPU primary',desc_offset)
         for p,q in lods:
             nv,ni,_,s0,s1,si,start,size,_=p; require(0<nv<=(65536 if index_bytes==2 else 0xffffffff) and ni>0 and ni%3==0,'invalid counts')
             geometry_range(start,size); spans.append((start,start+size))
@@ -249,7 +254,7 @@ def headers(data, *, properties=None, layout=None, source_fields=False, declared
             else:
                 require(s1-s0>=nv*strides[0] and si-s1>=nv*strides[1] and size>=si-s0+ni*index_bytes,'primary layout mismatch')
                 if q: geometry_range(q[-2],q[-1]); spans.append((q[-2],q[-2]+q[-1]))
-        hs.append(dict(name=name,bounds=bounds,palette=palette,attrs=attrs,source=source,strides=strides,source_stride=sw[0],scales=scales,lods=lods,names=names,gpu=gpu,lodmap=lodmap,word=word,optional=optval,post=post,index_width=index_bytes,mesh_flag=flag))
+        hs.append(dict(name=name,bounds=bounds,palette=palette,attrs=attrs,source=source,strides=strides,source_stride=sw[0],scales=scales,lods=lods,names=names,gpu=gpu,lodmap=lodmap,word=word,optional=optval,color_words=color_defaults,float_geometry=float_frame,post=post,index_width=index_bytes,mesh_flag=flag))
         if layout is not None or source_fields: hs[-1]['header_fields']=dict(flag=flag,gpu_extra=extra if gpu else None,unknown_floats=af,tail=tail)
     end=r.pos; spans.sort(); require(all(a>=end and (i==0 or a>=spans[i-1][1]) for i,(a,b) in enumerate(spans)),'overlapping geometry ranges')
     require(spans[0][0]<=len(data),'incomplete header/property directory')
@@ -271,7 +276,7 @@ def decode(data,lod=0, *, source_name=None, lod_mode='physical', selection=None,
         raise FormatError(f'{source_name}: {lod_mode} LOD {lod}: {exc}') from exc
 
 def _decode(data,lod,lod_mode,selection,source_snapshot=None):
-    from .mesh_encoding import read_indices, uv_value
+    from .mesh_encoding import read_indices, uv_value, float_geometry
     bones,aux,hs=headers(data,source_fields=source_snapshot is not None); plan=lod_plan(hs,lod,lod_mode); out=[]
     for h,j in zip(hs,plan):
         if j is None: continue  # Unmapped logical level, never clamp to another record.
@@ -282,16 +287,21 @@ def _decode(data,lod,lod_mode,selection,source_snapshot=None):
             if gpu and secondary: return st.unpack_from(data,q[4]+i*h['source_stride']+o)
             base=start+(s1-s0 if s else 0); return st.unpack_from(data,base+i*strides[s]+o)
         normal_w=set()
-        pos=[]; norms=[]; tang=[]; weights=[]; colors=[]; uv=[[] for _ in h['scales']]; morph={name:[] for name in h['names']}
+        pos=[]; norms=[]; tang=[]; weights=[]; colors=[]; extra_colors=[[] for _ in h['color_words'][1:]]; uv=[[] for _ in h['scales']]; morph={name:[] for name in h['names']}
         for i in range(n):
-            x,y,z,w=get((0,0),i,True); pos.append((x*w/32768,y*w/32768,z*w/32768))
-            normal=get((4,0),i,True); normal_w.add(normal[3])
-            norms.append(tuple(max(-1,v/127) for v in normal[:3])); tang.append(tuple(max(-1,v/127) for v in get((5,0),i,True)))
+            if h['float_geometry']:
+                p0,n0,t0=float_geometry(get((0,0),i,True),get((4,0),i,True),get((5,0),i,True))
+                pos.append(p0); norms.append(n0); tang.append(t0)
+            else:
+                x,y,z,w=get((0,0),i,True); pos.append((x*w/32768,y*w/32768,z*w/32768))
+                normal=get((4,0),i,True); normal_w.add(normal[3])
+                norms.append(tuple(max(-1,v/127) for v in normal[:3])); tang.append(tuple(max(-1,v/127) for v in get((5,0),i,True)))
             for c,scale in enumerate(h['scales']):
                 raw=get((7,c),i); uv[c].append(uv_value(attrs[(7,c)][0],raw,scale))
                 if gpu and c==0 and raw!=struct.unpack_from('<2h',data,q[1]+16*i):
                     raise FormatError(f'{h["name"]}: LOD {j} vertex {i} at 0x{q[1]+16*i:x}: GPU UV correspondence mismatch')
             if (8,0) in attrs: colors.append(tuple(v/255 for v in get((8,0),i)))
+            for c,layer in enumerate(extra_colors,1):layer.append(tuple(v/255 for v in get((8,c),i)))
             if not palette:
                 weights.append(())  # No synthetic root-bone skinning.
             else:
@@ -315,6 +325,9 @@ def _decode(data,lod,lod_mode,selection,source_snapshot=None):
                 morph[name].append(delta[:3])
         idx=read_indices(data,start+si-s0,ni,n,h['index_width'])
         out.append(Mesh(h['name'],pos,list(zip(idx[::3],idx[1::3],idx[2::3])),norms,tang,uv,colors,weights,palette,morph,dict(lod=j,gpu=gpu,primary=p,secondary=q,bounds=h['bounds'],morph_interpretation='experimental direct half4 xyz delta')))
+        out[-1].extra_colors=extra_colors
+        out[-1].metadata['color_words']=h['color_words']
+        out[-1].metadata['float_geometry']=h['float_geometry']
         from .layout import bounds_fields
         out[-1].metadata['bounds_fields']=bounds_fields(h['bounds'])
         out[-1].metadata['normal_w_values']=tuple(sorted(normal_w))
@@ -325,11 +338,15 @@ def _decode(data,lod,lod_mode,selection,source_snapshot=None):
             out[-1].metadata['gpu_adjacency']={'vertices':len(refs),'triangle_references':sum(map(len,refs))}
         if 'properties' in h: out[-1].metadata['properties']=h['properties']
         if q is not None and not gpu:
-            from .meshlets import decode_meshlets
-            clusters=decode_meshlets(data,h,j)
-            out[-1].metadata['meshlets']={'count':len(clusters),
-                'vertices':sum(len(c['positions']) for c in clusters),
-                'triangles':sum(len(c['triangles']) for c in clusters)}
+            if h['float_geometry']:
+                # Full secondary span was range-checked and is retained in source snapshots.
+                out[-1].metadata['meshlets']={'status':'opaque','diagnostic':'float-primary meshlet encoding unverified','offset':q[-2],'size':q[-1]}
+            else:
+                from .meshlets import decode_meshlets
+                clusters=decode_meshlets(data,h,j)
+                out[-1].metadata['meshlets']={'count':len(clusters),
+                    'vertices':sum(len(c['positions']) for c in clusters),
+                    'triangles':sum(len(c['triangles']) for c in clusters)}
     if selection is not None:
         selection.extend({'mesh':h['name'],'physical_lod':j,'packed_map':h['lodmap']}
                          for h,j in zip(hs,plan))

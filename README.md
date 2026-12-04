@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.50.0 (experimental)
+# Snowdrop Blender Tools — v0.50.1 (experimental)
 
 A source-driven character importer for the observed modern Snowdrop MMB22–24 formats, developed against Rayman Legend Untold. The addon imports extracted assets; no game assets are distributed.
 
@@ -52,3 +52,5 @@ The Qt extractor builds `snowdrop-resources.sqlite3` by default, preserving nati
 ## Additional mesh layouts and Barbara assembly
 
 The observed static, float-UV, UV-less and non-GPU u32 index layouts, GPU cloth flags, and flag-0 skinned meshlet layout are now handled. Automatic rig mode uses neutral bind when possible, otherwise the source-pose rig. **Merge compatible skeleton subsets** accepts only matching parent names and roundoff-equivalent local/auxiliary transforms. Import Barbara's three realtime files together; import costume-shop variants separately. Native Barbara gate pending; see [sample research](research/barbara_mesh_v050.md).
+
+Additional mesh decoding: up to four source vertex color channels, float position/normal/tangent layouts, static flag0 meshlet framing, and observed MMB20 header/primary geometry. Complete MMB20 samples and float-primary meshlet data are missing; native validation pending.

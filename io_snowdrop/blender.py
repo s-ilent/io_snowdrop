@@ -206,8 +206,13 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                 tangents=[blender_tangent(t,raw_axes) for t in m.tangents]
                 a=mesh.attributes.new('snowdrop_tangent','FLOAT_VECTOR','POINT');a.data.foreach_set('vector',[v for t in tangents for v in t[:3]])
                 a=mesh.attributes.new('snowdrop_bitangent_sign','FLOAT','POINT');a.data.foreach_set('value',[t[3] for t in tangents])
-                if m.colors:
-                    a=mesh.color_attributes.new(name='Color0',type='FLOAT_COLOR',domain='POINT');a.data.foreach_set('color',[v for c in m.colors for v in c])
+                for channel,colors in enumerate([m.colors]+m.extra_colors):
+                    if colors:
+                        a=mesh.color_attributes.new(name=f'Color{channel}',type='FLOAT_COLOR',domain='POINT');a.data.foreach_set('color',[v for c in colors for v in c])
+                if m.metadata.get('meshlets',{}).get('status')=='opaque':
+                    warnings.append(f"{m.name}: {m.metadata['meshlets']['diagnostic']}")
+                if m.metadata.get('color_words'):
+                    obj['source_color_words']=json.dumps(m.metadata['color_words'])
                 groups={}
                 for vi,row in enumerate(m.weights):
                     for bi,w in row:

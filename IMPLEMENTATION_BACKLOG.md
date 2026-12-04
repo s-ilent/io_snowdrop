@@ -173,3 +173,7 @@ Header census expanded to 569 available first chunks (533 incomplete). Implement
 ## Barbara sample follow-up (v0.50)
 
 Five complete MMB24 files supplied. Fixed observed GPU cloth flags1/2/6 and flag0 skinned meshlet layout; 82 physical records verified in isolated geometry reader. Conservative compatible subset/superset skeleton remapping and automatic affine fallback for cross-section bind conflicts implemented; 103683 combined realtime vertices reference-parity checked, native gate pending. Costume-shop hair materially incompatible with realtime controls, not merged. See research/barbara_mesh_v050.md. Next multi-color, formats 5/6, MMB20 and broader full-corpus validation. All-LOD import deferred.
+
+## v0.50.1: multicolor, float geometry and MMB20 framing
+
+Counted color words and semantic8 channels 0–3, static float3 position/normal and float4 tangent, static flag0 meshlet headers, observed MMB20 tail omission implemented. Exploratory framing 569/569 first chunks; 3925/3925 available non-GPU primary records verified. Float-primary secondary meshlets intentionally opaque, all ten MMB20s incomplete. Three isolated helper tests pass; exact parser and Blender native gates pending. Next: complete resource corpus and remaining legacy MMB9–12 reintegration; resolve secondary meshlet/placement gaps without claiming unavailable payloads. See research/mesh_color_float_v0501.md. LODs deferred.

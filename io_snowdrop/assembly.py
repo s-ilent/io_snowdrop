@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from .mmb24 import Mesh
 
-FIELDS=('positions','triangles','normals','tangents','uv_layers','colors','weights','palette','morphs')
+FIELDS=('positions','triangles','normals','tangents','uv_layers','colors','extra_colors','weights','palette','morphs')
 
 
 from .preview_profile import load_profile, preview_material

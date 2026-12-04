@@ -32,6 +32,8 @@ def layout_report(data, header_ranges, meshes, properties, extent, opaque):
             if h['gpu']:
                 add(q[1],q[1]+q[2],label+' GPU UV/triangle adjacency','decoded')
                 add(q[4],q[4]+q[5],label+' GPU deformation input','decoded')
+            elif q and h.get('float_geometry'):
+                add(q[-2],q[-2]+q[-1],label+' unverified float-primary meshlets','unresolved')
             elif q:
                 offset=q[-2];count=q[1]
                 add(offset,offset+count*16,label+' meshlet descriptors','decoded')
