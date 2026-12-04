@@ -63,7 +63,9 @@ class TextureLookup:
             for p in self.root.rglob('*'):
                 if p.is_file() and p.resolve().is_relative_to(self.root):
                     self.index.setdefault(p.name,[]).append(p.resolve())
-        return self.index.get(candidate.name,[])
+        exact=self.index.get(candidate.name,[])
+        if exact:return exact
+        return [p for name,paths in self.index.items() if name.casefold()==candidate.name.casefold() for p in paths]
 
     def resolve(self, filename):
         require(isinstance(filename,str) and bool(filename),'invalid texture filename')

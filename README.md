@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.37.0 (experimental)
+# Snowdrop Blender Tools — v0.38.0 (experimental)
 
 Modern MMB22–24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
 
@@ -111,3 +111,5 @@ ANIM-03: import the MMB character using **Source pose (experimental)**, select i
 DOC-01/MORPH-03: `io_snowdrop.bv2.decode` reconstructs bounded BV2 documents with shared object references, typed raw records and a table view. `graph_bindings.blend_bindings` extracts native model/mesh shape lists and incoming pin connections without executing graphs. 546 real documents pass; 48 Rayman binding nodes contain 690 shape inputs. Driver compounds and runtime semantics remain unresolved. See [BV2 and morph binding research](research/doc01_morph03_bv2.md).
 
 Native default Rayman facial and material bindings can now be traced with `native_bindings.associations`. 42 shape inputs (37 driven, five constant), ten shader assignments and 28 texture pins recovered. `material_channels` provides the confirmed source AG normal/B AO and hair RGBA decoders. Blender driver/shader integration remains pending. See [native graph research](research/morph03_mat01_native_bindings.md).
+
+Optional native visuals graph import: extract the selected `.mcompoundnode` and its five matching `.mshadergraph` files, placing the shadergraph files beside the visuals graph. In the MMB import operator set **Native visuals graph (optional)** to that file and select the texture directory. Explicit graph materials replace guessed roles only in this mode; exact duplicate sections can share the verified binding. Original paths, source shader pin values and shape connections are retained as JSON metadata. The dry Principled conversion wires AG normals (V-flipped Y), confirmed roughness/metalness inputs, and an approximate root-to-tip hair blend/opacity. Hair AO, direction/depth effects, wetness, sheen, eye offset, original lighting and runtime facial drivers remain unconverted. See [native material plan](research/mat01_03_facial_stage.md). Native Blender test pending.

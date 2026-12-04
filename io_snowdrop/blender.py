@@ -21,9 +21,12 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
         require(isinstance(tint,list) and len(tint)==4 and all(isinstance(v,(float,int)) and 0<=v<=1 for v in tint),'invalid base_tint')
         shader.inputs['Base Color'].default_value=tint
     uv=tree.nodes.new('ShaderNodeUVMap');uv.uv_map='UV0';uv.location=(-800,0)
-    raw_roles=('packed_normal','packed_material','iris_offset')
+    native=roles.get('native_material')
+    if native:mat['snowdrop_native_material']=json.dumps(native,allow_nan=False)
+    raw_roles=('packed_normal','packed_material','iris_offset','hair_direction','hair_ao','native_height')
+    native_roles=('native_normal','native_hair')
     for role,filename in roles.items():
-        if role not in ('base_color','normal','roughness','metallic','hair_alpha',*raw_roles): continue
+        if role not in ('base_color','normal','roughness','metallic','hair_alpha',*raw_roles,*native_roles) and not role.startswith('source_texture_'): continue
         path=lookup.resolve(filename)
         if path is None:
             warnings.append(f'{mesh.name}: missing/ambiguous {filename}');continue
@@ -38,8 +41,15 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
             if pack_textures: image.pack()
             image_cache[cache_key]=image
         tex=tree.nodes.new('ShaderNodeTexImage');tex.image=image;tex.label=role;tex.location=(-550,-300*len([n for n in tree.nodes if n.type=='TEX_IMAGE']))
-        tree.links.new(uv.outputs['UV'],tex.inputs['Vector'])
-        if role in raw_roles: continue
+        if role=='hair_ao':
+            if len(mesh.uv_layers)>1:
+                uv2=tree.nodes.new('ShaderNodeUVMap');uv2.uv_map='UV1';tree.links.new(uv2.outputs['UV'],tex.inputs['Vector'])
+            else:warnings.append(f'{mesh.name}: native hair AO requires second UV channel')
+        else:tree.links.new(uv.outputs['UV'],tex.inputs['Vector'])
+        if native and role in (*native_roles,'packed_material'):
+            from .blender_native_material import native_nodes
+            native_nodes(mat,shader,tex,role,roles);continue
+        if role in raw_roles or role.startswith('source_texture_'): continue
         if role=='hair_alpha':
             tree.links.new(tex.outputs['Alpha'],shader.inputs['Alpha']);mat.surface_render_method='DITHERED'
             mat['snowdrop_hair_preview']='Provisional alpha mask and tint; original hair shader not reconstructed'
@@ -49,7 +59,7 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
     return mat
 
 
-def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind'):
+def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph=''):
     decoded=[]; lod_selection=[]
     for p in paths:
         p=Path(p); selection=[]
@@ -74,6 +84,11 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
     root=Path(textures) if textures else decoded[0][0].parent
     require(root.is_dir(),'texture root does not exist'); mapfile=root/'snowdrop_materials.json'
     mapping=json.loads(mapfile.read_text(encoding='utf-8')) if mapfile.is_file() else {}
+    facial=[]
+    if native_graph:
+        from .native_materials import load_materials,load_facial,native_mapping
+        mapping=native_mapping(decoded,load_materials(native_graph),mapping)
+        facial=load_facial(native_graph)
     sections=assemble(decoded,mapping,deduplicate)
     lookup=TextureLookup(root); image_cache={}
     alternates=alternate_sections(sections)
@@ -163,11 +178,18 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                     obj['snowdrop_morph_mode']='Experimental direct half4 XYZ delta; corrective driver graph not reconstructed'
                 mod=obj.modifiers.new('Snowdrop skin','ARMATURE');mod.object=rig;mod.use_deform_preserve_volume=False
                 mesh.materials.append(material_for(m,lookup,section.roles,materials,images,warnings,image_cache,pack_textures))
+                if native_graph:
+                    native=section.roles.get('native_material')
+                    if native:
+                        shapes=[r for r in facial if (r['model'],r['mesh'])==(native['model'],native['mesh'])]
+                        if shapes:obj['snowdrop_source_facial_bindings']=json.dumps(shapes,allow_nan=False)
+                    else:warnings.append(f'{m.name}: no native graph material target')
                 if id(section) in alternates:
                     obj['snowdrop_alternate_geometry']='Helicopter mode'
                     context.view_layer.update()
                     obj.hide_set(not show_alternates);obj.hide_render=not show_alternates
         col['source_auxiliary_tables']=json.dumps([{'path':str(p),'inverse_transforms':{str(i):m for i,m in auxiliary_inverse_binds(bs,aux).items()}} for p,bs,aux,_ in decoded])
+        if native_graph:col['source_visuals_graph']=str(native_graph)
         col['source_lod_mode']=lod_mode;col['source_requested_lod']=lod
         col['source_lod_selection']=json.dumps(lod_selection)
         col['source_material_warnings']=json.dumps(warnings)
@@ -200,9 +222,10 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     pack_textures:BoolProperty(name='Pack textures into blend',default=False)
     raw_axes:BoolProperty(name='Keep source axes',default=False)
     textures:StringProperty(name='Texture directory',subtype='DIR_PATH')
+    native_graph:StringProperty(name='Native visuals graph (optional)',subtype='FILE_PATH')
     def execute(self,context):
         paths=[Path(self.directory)/f.name for f in self.files] or [Path(self.filepath)]
-        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode)
+        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '')
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         for obj in context.selected_objects: obj.select_set(False)
         rig.select_set(True);context.view_layer.objects.active=rig
