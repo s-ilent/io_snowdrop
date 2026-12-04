@@ -225,6 +225,10 @@ class Window(QMainWindow):
         ok=sum(r['result']=='extracted' for r in rows);failed=sum(r['result']=='failed' for r in rows)
         self.status.setText(f'{ok} extracted, {failed} failed'+(' — cancelled' if manifest['cancelled'] else ''))
         self.log.appendPlainText(str(path))
+        if 'database_error' in manifest:
+            self.log.appendPlainText(manifest['database_error'])
+            self.status.setText(self.status.text()+' — resource database skipped')
+            QMessageBox.warning(self,'Resource database skipped',manifest['database_error'])
         if 'resource_database' in manifest:
             self.log.appendPlainText('Resource database: '+str(path.parent/manifest['resource_database']))
             errors=[r for r in rows if r.get('database',{}).get('status') in ('database_error','decoder_error')]

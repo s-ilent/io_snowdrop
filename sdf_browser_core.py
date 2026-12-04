@@ -96,10 +96,15 @@ class Catalog:
     def __init__(self, toc, root=None, *, progress=lambda *a:None, cancel=lambda:False):
         self.toc=Path(toc).resolve()
         self.root=Path(root or self.toc.parent).resolve()
-        self.db=sqlite3.connect(':memory:',check_same_thread=False)
+        try:
+            self.db=sqlite3.connect(':memory:',check_same_thread=False)
+        except sqlite3.Error as exc:
+            raise ExtractError(f'Cannot open in-memory SDF catalogue for {self.toc}: {exc}') from exc
         self.parts={};self.decoder=Decoder()
         self.header_error=None
         try:
+            # Index sorting can spill into an inaccessible Windows TEMP directory.
+            self.db.execute('PRAGMA temp_store=MEMORY')
             self.header,table=read_table(self.toc)
             try:self.headers=textures.header_records(self.toc,self.header)
             except (ValueError,OSError) as exc:self.headers=[];self.header_error=str(exc)
@@ -114,6 +119,9 @@ class Catalog:
             self.db.execute('CREATE INDEX folded_idx ON files(folded)')
             self.db.execute('CREATE INDEX ext_idx ON files(ext)')
             self.db.commit();check_cancel(cancel)
+        except sqlite3.Error as exc:
+            self.db.close()
+            raise ExtractError(f'Cannot index SDF catalogue for {self.toc} (in-memory SQLite): {exc}') from exc
         except BaseException:
             self.db.close();raise
 
@@ -249,11 +257,19 @@ class Catalog:
         from io_snowdrop.resource_database import ResourceDatabase
         output=Path(output).resolve();output.mkdir(parents=True,exist_ok=True)
         fingerprint='west-sha256:'+hashlib.sha256(self.toc.read_bytes()).hexdigest()
-        with ResourceDatabase(safe_output(output,'snowdrop-resources.sqlite3'),fingerprint) as db:
+        target=output/'snowdrop-resources.sqlite3';db=None
+        try:
+            db=ResourceDatabase(safe_output(output,target.name),fingerprint)
             plan_id=db.record_plan(plan)
+        except (sqlite3.Error,OSError,ValueError) as exc:
+            if db is not None:db.db.close()
+            error=f'Cannot initialize resource database {target}: {exc}. Continuing with ordinary file extraction.'
+            progress(error,0,0)
+            return self._extract(plan,chosen,output,database_error=error,progress=progress,cancel=cancel)
+        with db:
             return self._extract(plan,chosen,output,database=db,plan_id=plan_id,progress=progress,cancel=cancel)
 
-    def _extract(self, plan, chosen, output, *, database=None, plan_id=None, progress=lambda *a:None, cancel=lambda:False):
+    def _extract(self, plan, chosen, output, *, database=None, plan_id=None, database_error=None, progress=lambda *a:None, cancel=lambda:False):
         output=Path(output).resolve();output.mkdir(parents=True,exist_ok=True)
         chosen=set(chosen);rows=[];done=0;stopped=False
         self.parts.clear()
@@ -297,6 +313,8 @@ class Catalog:
                   'diagnostics':plan['diagnostics'],'cancelled':stopped,'files':rows}
         if database is not None:
             manifest.update(resource_database=database.filename.name,database_dataset=database.dataset,database_plan=plan_id)
+        if database_error is not None:
+            manifest['database_error']=database_error
         dest=output/('snowdrop-extraction-'+uuid.uuid4().hex[:12]+'.json')
         with dest.open('x',encoding='utf-8') as f:json.dump(manifest,f,ensure_ascii=False,indent=2)
         return manifest,dest

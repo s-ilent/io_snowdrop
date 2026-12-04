@@ -86,10 +86,14 @@ class ResourceDatabase:
     """One database per TOC fingerprint; explicit representations and decoder views."""
     def __init__(self, filename, dataset=None, *, readonly=False):
         self.filename = Path(filename).resolve(); self.readonly = readonly
-        self.db = sqlite3.connect(self.filename.as_uri()+'?mode=ro' if readonly else str(self.filename), uri=readonly)
-        self.db.row_factory = sqlite3.Row
-        self.db.execute('PRAGMA foreign_keys=ON')
         try:
+            self.db = sqlite3.connect(self.filename.as_uri()+'?mode=ro' if readonly else str(self.filename), uri=readonly)
+        except sqlite3.Error as exc:
+            raise sqlite3.OperationalError(f'Cannot open resource database {self.filename}: {exc}') from exc
+        try:
+            self.db.row_factory = sqlite3.Row
+            self.db.execute('PRAGMA foreign_keys=ON')
+            self.db.execute('PRAGMA temp_store=MEMORY')
             version = self.db.execute('PRAGMA user_version').fetchone()[0]
             if version == 0 and not readonly:
                 if not dataset:raise ValueError('dataset identity required for new database')
