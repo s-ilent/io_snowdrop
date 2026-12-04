@@ -59,7 +59,7 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
     return mat
 
 
-def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph=''):
+def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False):
     decoded=[]; lod_selection=[]
     for p in paths:
         p=Path(p); selection=[]
@@ -70,6 +70,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
     require(bool(all_meshes),'No mesh sections mapped at the requested LOD')
     auxiliary=merged_auxiliary(decoded)
     require(rig_mode in ('bind','affine'),'invalid rig mode')
+    require(not native_facial or (rig_mode=='affine' and native_graph and morphs),'native facial drivers require source-pose rig, native visuals graph and morph targets')
     names=names_for(bones);nodes=None;mesh_maps={}
     if rig_mode=='affine':
         from .affine_rig import build_plan,evaluate
@@ -189,6 +190,9 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                     context.view_layer.update()
                     obj.hide_set(not show_alternates);obj.hide_render=not show_alternates
         col['source_auxiliary_tables']=json.dumps([{'path':str(p),'inverse_transforms':{str(i):m for i,m in auxiliary_inverse_binds(bs,aux).items()}} for p,bs,aux,_ in decoded])
+        if native_facial:
+            from .blender_facial import install_facial
+            col['source_facial_driver_count']=install_facial(rig,objects)
         if native_graph:col['source_visuals_graph']=str(native_graph)
         col['source_lod_mode']=lod_mode;col['source_requested_lod']=lod
         col['source_lod_selection']=json.dumps(lod_selection)
@@ -223,9 +227,10 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     raw_axes:BoolProperty(name='Keep source axes',default=False)
     textures:StringProperty(name='Texture directory',subtype='DIR_PATH')
     native_graph:StringProperty(name='Native visuals graph (optional)',subtype='FILE_PATH')
+    native_facial:BoolProperty(name='Native facial drivers (experimental)',default=False)
     def execute(self,context):
         paths=[Path(self.directory)/f.name for f in self.files] or [Path(self.filepath)]
-        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '')
+        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial)
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         for obj in context.selected_objects: obj.select_set(False)
         rig.select_set(True);context.view_layer.objects.active=rig

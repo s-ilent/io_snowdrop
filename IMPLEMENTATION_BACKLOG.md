@@ -66,7 +66,7 @@ Original first-failure inventory:
 | RIG-04 | PARTIAL | Distinct per-bind deform chains implemented; conflicting mesh binds and dynamic parent motion pass synthetic reference tests. | Run real Teensie Ride through native Blender gate. Conflicts within one mesh remain unsupported. |
 | MORPH-01 | PARTIAL | Inline semantic 9 half4 xyz; 42 names recovered; corrective brow outlier 0.91857 confirmed source value. No corrective drivers or alternate encoding. | Resolve scaling/space/channel meanings and corrective association, no clamping; decode observed variants. |
 | MORPH-02 | BLOCKED | Texture-backed blendshape DDS (parts 324/450); character GPU shader implementation still unidentified. vertex_morph.h is terrain/water LOD stitching. | Decode vertex indexing, deltas, packing and relationship to inline data; import appropriate keys. |
-| MORPH-03 | PARTIAL | All 42 source weights retained on graph-target objects; mirrorable arithmetic stage implemented and sampled on 509 clips. All five facial controls are root children with identical rigid rest frame. | Confirm Euler decomposition and native selector convention, implement optional Blender drivers and validate evaluated morphs; see research/mat01_03_facial_stage.md. |
+| MORPH-03 | PARTIAL | Opt-in native facial driver adapter implemented: 42 source bindings, signed weights, both axes, 127176 reference weight checks across 509 clips. | Native Blender evaluation, actual Snowdrop Euler/selector convention and further graph variants remain; see research/morph03_facial_drivers.md. |
 
 ## P0: Native materials and relationships
 
