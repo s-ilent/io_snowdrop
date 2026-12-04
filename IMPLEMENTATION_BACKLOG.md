@@ -84,8 +84,8 @@ Original first-failure inventory:
 
 | ID | Status | Gap | Completion criteria |
 |---|---|---|---|
-| ANIM-01 | OPEN | ANIM23 header reader exists only in prior research bundle; no repository integration. 2748 complete .anim, 2740 ACL legacy signature, 8 other containers in prior audit | Port reader, decode actual ACL version, validate clip metadata and all sample frames. |
-| ANIM-02 | OPEN | No ACL decoder, non-ACL codec support, bone mapping, reference/default tracks, root motion | Decode local transforms with correct conventions and compare independent samples; identify remaining 8 codecs. |
+| ANIM-01 | PARTIAL | ANIM22/23 ACL envelope parser integrated; 552 real Rayman-named clips pass. All use ACL version 5. | Decode actual ACL samples, other codecs and suffix records; see research/anim01_binding.md. |
+| ANIM-02 | PARTIAL | Hierarchy-safe exact-name local binding implemented; 64 exact, 445 subset, 43 incompatible Rayman clips. | Decode ACL version 5, verify reference/default track and local/root-motion conventions; other codecs remain. |
 | ANIM-03 | OPEN | No Blender Actions, timing, quaternion/scale channels, morph animation, retargeting | Import verified clips and tracks onto matching armature; preserve timing and root motion. |
 | ANIM-04 | OPEN | .serveranim (1775 complete), .manimsys (276), .manimsubsys (54) | Identify data relationships and character-relevant animation control data. |
 | ANIM-05 | BLOCKED | animationmapping/list, animconstantmapping/list, manimevent/track, manimsync, manimsysbin, mbakedaniminfo, biksolver_graph | Inspect sample payloads when available; implement character-relevant links, mapping and events. |

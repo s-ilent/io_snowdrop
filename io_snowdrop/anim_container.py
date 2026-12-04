@@ -1,0 +1,101 @@
+"""Observed ANIM22/23 ACL envelopes and conservative source-rig binding.
+
+Track-bank selectors and opaque suffix are retained; ACL samples are not decoded.
+"""
+from dataclasses import dataclass
+import math
+import struct
+from .mmb24 import require, FormatError
+
+
+@dataclass(frozen=True)
+class Clip:
+    version: int
+    rate: float
+    duration: float
+    frames: int
+    allocation_hint: int
+    opaque: int
+    types: tuple
+    parents: tuple
+    names: tuple
+    indices: tuple
+    acl: bytes
+    suffix: bytes
+
+
+def parse(data):
+    data=memoryview(data); pos=0
+    def take(n):
+        nonlocal pos
+        require(0<=n<=len(data)-pos,'truncated ANIM at 0x%x'%pos)
+        v=data[pos:pos+n];pos+=n;return v
+    def read(fmt):return struct.unpack('<'+fmt,take(struct.calcsize('<'+fmt)))
+    def tag(expected):require(bytes(take(4))==expected,'expected %r at 0x%x'%(expected,pos-4))
+    tag(b'ANIM')
+    ver,rate,duration,frames,alloc,t,r,s,n,opaque=read('Iff7I')
+    require(ver in (22,23) and 0<n<=65535 and 0<frames<=1000000 and math.isfinite(rate) and rate>0 and math.isfinite(duration) and duration>=0,'unsupported ANIM header')
+    require((t,r,s)==(2,5,2),'unsupported ANIM channel codecs')
+    tag(b'TYPE');types=tuple(take(n));tag(b'PRNT');parents=read(f'{n}h')
+    require(all(-1<=p<i for i,p in enumerate(parents)),'invalid ANIM parent ordering')
+    indices=[]
+    for k in (b'TRAI',b'ROTI',b'SCAI'):
+        tag(k);row=read(f'{n}H')
+        for bank in (0,1):
+            values=sorted(x&0x7fff for x in row if x!=65535 and x>>15==bank)
+            require(values==list(range(len(values))),'invalid ANIM track bank '+str(k))
+        indices.append(row)
+    size,=read('I');acl=bytes(take(size))
+    require(size>=16 and struct.unpack_from('<I',acl)[0]==size and struct.unpack_from('<I',acl,8)[0]==0xac10ac10 and struct.unpack_from('<H',acl,12)[0]==5,'unsupported ACL envelope')
+    tag(b'NAME');names=[]
+    for _ in range(n):
+        start=pos
+        while bytes(take(1))!=b'\0':require(pos-start<4096,'ANIM name too long')
+        try:name=bytes(data[start:pos-1]).decode('utf-8')
+        except UnicodeDecodeError as exc:raise FormatError('invalid ANIM name encoding') from exc
+        require(bool(name),'empty ANIM bone name');names.append(name)
+    require(len(set(names))==n,'duplicate ANIM bone name')
+    start=pos;tag(b'PART')
+    return Clip(ver,rate,duration,frames,alloc,opaque,types,parents,tuple(names),tuple(indices),acl,bytes(data[start:]))
+
+
+@dataclass(frozen=True)
+class Binding:
+    source_to_target: tuple
+    missing_target: tuple
+    extra_source: tuple
+    parent_conflicts: tuple
+
+    @property
+    def compatible(self):return not self.extra_source and not self.parent_conflicts
+
+
+def inspect_binding(clip,bones):
+    """Map exact names; validate parent identities, not numeric array positions."""
+    names=[b.name for b in bones];lookup={name:i for i,name in enumerate(names)}
+    require(len(lookup)==len(names),'duplicate target bone name')
+    require(all(-1<=b.parent<i for i,b in enumerate(bones)),'invalid target parent ordering')
+    mapping=tuple(lookup.get(name) for name in clip.names)
+    used={i for i in mapping if i is not None}
+    missing=tuple(name for i,name in enumerate(names) if i not in used)
+    extra=tuple(name for name,i in zip(clip.names,mapping) if i is None)
+    conflicts=[]
+    for i,j in enumerate(mapping):
+        if j is None:continue
+        sp=clip.parents[i];tp=bones[j].parent
+        sn=None if sp<0 else clip.names[sp];tn=None if tp<0 else names[tp]
+        if sn!=tn:conflicts.append((clip.names[i],sn,tn))
+    return Binding(mapping,missing,extra,tuple(conflicts))
+
+
+def bind_locals(clip,bones,locals_,default_locals):
+    """Map already-decoded local transforms, retaining defaults for absent tracks.
+
+    No implicit reparenting or retargeting; ACL sample interpretation is separate.
+    """
+    binding=inspect_binding(clip,bones)
+    require(binding.compatible,'incompatible animation skeleton')
+    require(len(locals_)==len(clip.names) and len(default_locals)==len(bones),'animation local count mismatch')
+    result=list(default_locals)
+    for target,local in zip(binding.source_to_target,locals_):result[target]=local
+    return result
