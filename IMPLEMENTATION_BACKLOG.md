@@ -65,8 +65,8 @@ Original first-failure inventory:
 | RIG-03 | PARTIAL | Native attachments, mixed skeleton assembly, bone remapping, visibility/costume controllers absent | Resolve source resource links and correct attachment transforms, not guessed filename relationships. |
 | RIG-04 | PARTIAL | Distinct per-bind deform chains implemented; conflicting mesh binds and dynamic parent motion pass synthetic reference tests. | Run real Teensie Ride through native Blender gate. Conflicts within one mesh remain unsupported. |
 | MORPH-01 | PARTIAL | Inline semantic 9 half4 xyz; 42 names recovered; corrective brow outlier 0.91857 confirmed source value. No corrective drivers or alternate encoding. | Resolve scaling/space/channel meanings and corrective association, no clamping; decode observed variants. |
-| MORPH-02 | BLOCKED | Texture-backed blendshape DDS (parts 324/450); engine vertex_morph.h (0); specialized shader payloads | Decode vertex indexing, deltas, packing and relationship to inline data; import appropriate keys. |
-| MORPH-03 | PARTIAL | Native Rayman graph binding nodes decoded: 48 nodes, 690 incoming shape pins, 18/18 ordered MMB name comparisons match. | Trace nested group output pins and shared states, obtain driver compounds in part 14, implement actual driver math; see research/doc01_morph03_bv2.md. |
+| MORPH-02 | BLOCKED | Texture-backed blendshape DDS (parts 324/450); character GPU shader implementation still unidentified. vertex_morph.h is terrain/water LOD stitching. | Decode vertex indexing, deltas, packing and relationship to inline data; import appropriate keys. |
+| MORPH-03 | PARTIAL | Default visuals and driver/selector compounds recovered; all 42 weights traced (37 skeletal, five zeros), reference parameters and mirror selectors. | Validate decomposition/operator conventions and implement Blender drivers; see research/morph03_mat01_native_bindings.md. |
 
 ## P0: Native materials and relationships
 
@@ -74,7 +74,7 @@ Original first-failure inventory:
 |---|---|---|---|
 | DOC-01 | PARTIAL (structural reader implemented) | BV2 marker 0x10, string dictionary, packed word stream, 16 record tags, tables and object references decoded. 546/546 sampled documents fully consumed. | Confirm all scalar/compound semantics, broaden graph/layer corpus, implement native consumers; see research/doc01_morph03_bv2.md. |
 | DOC-02 | OPEN | Juice documents (27,704 complete); include/reference structure unimplemented | Parse syntax and resource references without executing scripts. |
-| MAT-01 | OPEN/BLOCKED | Native mesh/material/shader/texture associations absent; hardcoded Rayman defaults. .mmaterial, .mmatdb, .mpinoverrides, .mpresetcolor, .skin, .costume, .costumebundle | Recover mappings from available documents; inspect missing resources as needed; support other characters and costumes. |
+| MAT-01 | PARTIAL | Default Rayman visuals associate ten meshes with five shaders and 28 texture pins; reader implemented. | Apply source associations in Blender and recover other costumes; see research/morph03_mat01_native_bindings.md. |
 | MAT-02 | BLOCKED | Editable .mshadergraph and compiled .mshader/.mmdshader/.mshaders, shader family graphs, parameter/pin layouts not supported; graph samples in part 14 | Resolve material inputs, texture roles, channel swizzles and constants using actual shader evidence; do not guess packed channels. |
 | MAT-03 | PARTIAL | Body/clothing normal packed channels; tangents and sign; roughness/metallic/AO/subsurface/emission/opacity masks; color spaces | Reconstruct supported surface parameters and link appropriate Blender nodes; preserve unknown inputs. |
 | MAT-04 | PARTIAL | Hair alpha/tint approximation; iris offset not interpreted; helicopter material absent | Decode hair color/root-tip/AO, eye texture and opacity behavior, assign remaining mesh. |

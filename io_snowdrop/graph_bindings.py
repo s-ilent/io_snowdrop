@@ -18,11 +18,22 @@ def graph_nodes(graph):
     nodes=graph.get('nodesById')
     require(isinstance(nodes,Table),'invalid graph nodesById')
     result={}
-    # The array portion of the native table uses one-based keys.
-    for key,node in (*enumerate(nodes.array,1),*nodes.pairs):
+    # The array portion of the native table uses zero-based node IDs.
+    for key,node in (*enumerate(nodes.array),*nodes.pairs):
         require(isinstance(key,int) and key not in result,'invalid graph node key')
         if isinstance(node,Special):continue
         require(isinstance(node,Table),'invalid graph node');result[key]=node
+    states=graph.get('sharedStates'); by_id=graph.get('sharedStatesById')
+    if by_id is not None:
+        require(isinstance(by_id,Table) and not by_id.array,'invalid shared states')
+        for key,index in by_id.pairs:
+            require(isinstance(key,int) and key not in result,'invalid shared state mapping')
+            if isinstance(index,str):
+                result[key]=Table((),(('type','internal:SharedBuiltin'),('reference',index)))
+                continue
+            require(isinstance(states,Table) and isinstance(index,int) and 0<=index<len(states.array),'invalid shared state index')
+            require(isinstance(states.array[index],Table),'invalid shared state node')
+            result[key]=states.array[index]
     return result
 
 

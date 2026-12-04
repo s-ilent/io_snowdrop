@@ -42,6 +42,6 @@ class BV2Tests(unittest.TestCase):
     def test_nested_graph_bindings(self):
         def t(**kw):return Table((),tuple(kw.items()))
         shape=t(type='prefab:BlendShapes',ModelFile='model.mmb',MeshName='head',BlendShapeNames=Table(('a','b'),()))
-        sub=t(nodesById=Table((Special(0),shape),()),connectionsById=Table((Record(48,(42,9,2,1000)),Record(48,(43,8,2,1001))),()))
+        sub=t(nodesById=Table((Special(0),shape),()),connectionsById=Table((Record(48,(42,9,1,1000)),Record(48,(43,8,1,1001))),()))
         root=t(nodesById=Table((),((99,t(graph=sub)),)),connectionsById=Table((),()))
-        b=blend_bindings(root)[0];self.assertEqual((b.graph,b.node,b.model,b.mesh,b.names),((99,),2,'model.mmb','head',('a','b')));self.assertEqual(b.incoming[1],(43,8,2,1001))
+        b=blend_bindings(root)[0];self.assertEqual((b.graph,b.node,b.model,b.mesh,b.names),((99,),1,'model.mmb','head',('a','b')));self.assertEqual(b.incoming[1],(43,8,1,1001))
