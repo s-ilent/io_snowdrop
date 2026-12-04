@@ -7,19 +7,13 @@ from bpy_extras.io_utils import ImportHelper
 from mathutils import Matrix, Vector
 from .mmb24 import decode, FormatError, require
 from .rig import rest_frames,names_for
+from .assembly import assemble
 
 
-def material_for(mesh, model, root, mapping, created, images, warnings):
+def material_for(mesh, root, roles, created, images, warnings):
     mat=bpy.data.materials.new(mesh.name); created.append(mat); mat.use_nodes=True
     shader=next(n for n in mat.node_tree.nodes if n.type=='BSDF_PRINCIPLED')
     shader.inputs['Roughness'].default_value=.5
-    # Only filename conventions evidenced by the original TOC; never infer packed channels.
-    explicit=mapping.get(model+':'+mesh.name,mapping.get(mesh.name,{}))
-    if explicit: roles=explicit
-    elif 'rayman_01' in model or 'her_rayman_01' in model:
-        base='rayman_clothes' if mesh.name=='msh_clothes' else ('raymanbody' if mesh.name=='msh_head' else None)
-        roles={'base_color':base+'_d.dds'} if base else {}
-    else: roles={}
     for role,filename in roles.items():
         if role not in ('base_color','normal','roughness','metallic'): continue
         candidate=(root/filename).resolve()
@@ -41,7 +35,7 @@ def material_for(mesh, model, root, mapping, created, images, warnings):
     return mat
 
 
-def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False):
+def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True):
     decoded=[(Path(p),*decode(Path(p).read_bytes(),lod)) for p in paths]
     require(bool(decoded),'no model selected'); bones=decoded[0][1]
     require(all(b==bones for _,b,_,_ in decoded),'selected files have different skeletons; import separately')
@@ -50,6 +44,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
     root=Path(textures) if textures else decoded[0][0].parent
     require(root.is_dir(),'texture root does not exist'); mapfile=root/'snowdrop_materials.json'
     mapping=json.loads(mapfile.read_text(encoding='utf-8')) if mapfile.is_file() else {}
+    sections=assemble(decoded,mapping,deduplicate)
     axis=Matrix.Identity(3) if raw_axes else Matrix(((1,0,0),(0,0,-1),(0,1,0)))
     basis=axis.to_4x4(); mats=[basis@Matrix(x)@basis.inverted() for x in frames]
     scene=context.scene; col=bpy.data.collections.new(decoded[0][0].stem);scene.collection.children.link(col)
@@ -75,10 +70,10 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
             bone=arm.bones[names[i]];bone['source_index']=i;bone['source_name']=b.name;bone['source_local_matrix']=list(b.matrix);bone['source_bind_global']=[v for row in exact[i] for v in row]
             if i in binds:bone['source_inverse_bind']=[v for row in binds[i] for v in row]
         rig['snowdrop_rig_mode']='Neutral bind-space rig; affine scale/shear retained as metadata, not Blender rest transforms'
-        for path,_,aux,meshes in decoded:
-            for m in meshes:
+        for section in sections:
+                path,m=section.path,section.mesh
                 mesh=bpy.data.meshes.new(m.name);mesh_data.append(mesh);positions=[axis@Vector(v) for v in m.positions];mesh.from_pydata(positions,[],m.triangles);require(not mesh.validate(),'Blender changed source topology');mesh.update()
-                obj=bpy.data.objects.new(m.name,mesh);objects.append(obj);col.objects.link(obj);obj.parent=rig;obj['source_path']=str(path);obj['source_mesh']=m.name;obj['source_lod']=m.metadata['lod']
+                obj=bpy.data.objects.new(m.name,mesh);objects.append(obj);col.objects.link(obj);obj.parent=rig;obj['source_path']=str(path);obj['source_paths']=json.dumps([str(p) for p in section.sources]);obj['source_mesh']=m.name;obj['source_lod']=m.metadata['lod']
                 for i,uv in enumerate(m.uv_layers):
                     layer=mesh.uv_layers.new(name=f'UV{i}');layer.data.foreach_set('uv',[v for loop in mesh.loops for v in uv[loop.vertex_index]])
                 for poly in mesh.polygons:poly.use_smooth=True
@@ -98,7 +93,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                         key=obj.shape_key_add(name=name,from_mix=False);key.data.foreach_set('co',[v for p,d in zip(positions,deltas) for v in p+axis@Vector(d)])
                     obj['snowdrop_morph_mode']='Experimental direct half4 XYZ delta; corrective driver graph not reconstructed'
                 mod=obj.modifiers.new('Snowdrop skin','ARMATURE');mod.object=rig;mod.use_deform_preserve_volume=False
-                mesh.materials.append(material_for(m,path.stem,root,mapping,materials,images,warnings))
+                mesh.materials.append(material_for(m,root,section.roles,materials,images,warnings))
         col['source_auxiliary_transforms_hex']=decoded[0][2].hex();col['source_material_warnings']=json.dumps(warnings)
         context.view_layer.update(); return col,rig,warnings
     except Exception:
@@ -122,11 +117,12 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     files:CollectionProperty(type=bpy.types.OperatorFileListElement);directory:StringProperty(subtype='DIR_PATH')
     lod:IntProperty(name='Physical LOD',default=0,min=0,max=7)
     morphs:BoolProperty(name='Experimental morph targets',default=True)
+    deduplicate:BoolProperty(name='Deduplicate identical sections',default=True)
     raw_axes:BoolProperty(name='Keep source axes',default=False)
     textures:StringProperty(name='Texture directory',subtype='DIR_PATH')
     def execute(self,context):
         paths=[Path(self.directory)/f.name for f in self.files] or [Path(self.filepath)]
-        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes)
+        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate)
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         self.report({'WARNING'},f'Experimental bind-space rig and morphs; {len(warnings)} material warnings');return {'FINISHED'}
 

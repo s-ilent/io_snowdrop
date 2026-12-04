@@ -6,13 +6,15 @@ from mathutils import Vector
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from io_snowdrop.blender import import_models
 from io_snowdrop.mmb24 import decode
+import json
 
 args=sys.argv[sys.argv.index('--')+1:]
 assert len(args) in (2,3), 'pass body.mmb hair.mmb [texture_dir] after --'
 paths=[Path(x) for x in args[:2]]
 col,rig,warnings=import_models(bpy.context,paths,textures=args[2] if len(args)==3 else '')
 objs=[o for o in col.objects if o.type=='MESH']; expected={(str(p),m.name):m for p in paths for m in decode(p.read_bytes())[2]}
-assert len(objs)==len(expected)
+assert len(objs)==10 and len(expected)==12
+assert {(p,o['source_mesh']) for o in objs for p in json.loads(o['source_paths'])}==set(expected)
 assert len(rig.data.bones)==250
 
 def evaluated(obj):
