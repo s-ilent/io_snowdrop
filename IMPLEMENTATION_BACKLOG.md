@@ -8,13 +8,13 @@ Six supplied archive parts: 15, 61, 62, 237, 318, 370. TOC: 980,002 paths, 172 e
 
 Codex local acceptance (user-provided report): base 7fa696ff7a1826e051de9617c432650fbd99c0a5 plus two uncommitted fixes for file-local auxiliary indices and preservation of both auxiliary tables. Blender 4.5.0 Beta 531bc5ca6999. 22/22 standalone tests; native smoke and real character gate PASS. 10 objects, 35,949 vertices, 58,305 triangles, 250 bones, 42 morphs. Matrix error 2.7597e-05, rest 1.727e-07, UV 2.98e-08, morphs 1.208e-07–1.372e-07, hierarchical pose 6.12e-07. Reported coherent visual poses, ordinary morphs and normals; closed eyelids at bind pose. Corrective brow outlier confirmed in source. No actual textures in that run. Both fixes already covered in v0.19 (including shared auxiliary record validation). This is not native validation of v0.20. No need to repeat pose experiments unless a relevant implementation changes.
 
-Status: OPEN = actionable; PARTIAL = implemented incompletely or provisionally; BLOCKED = required payload/evidence missing; DEFERRED = separate scope. Close only with implemented support and reproducible evidence; unknown bytes remain explicitly tracked.
+Status: DONE = implemented and evidenced within stated scope; OPEN = actionable; PARTIAL = implemented incompletely or provisionally; BLOCKED = required payload/evidence missing; DEFERRED = separate scope. Close only with implemented support and reproducible evidence; unknown bytes remain explicitly tracked.
 
 ## P0: Model completeness
 
 | ID | Status | Gap | Completion criteria |
 |---|---|---|---|
-| MMB-01 | OPEN | Non-GPU semantic 3 format 15 without semantic 2 weights (8 first failures) | Determine rigid binding from actual indices/palette; decode every affected section without fabricated weights. |
+| MMB-01 | DONE | Non-GPU index-only rigid skin | All eight affected models decode all LODs; 33 sections and 135 mesh-LODs checked. Teensie Ride exposes RIG-04. See research/mmb01_rigid_skin.md. |
 | MMB-02 | OPEN | GPU second descriptor set has bone indices but no weights (3 first failures) | Decode rigid representation and morphs; validate source stream lengths and indices. |
 | MMB-03 | OPEN | Teensie 03 msh_weaponBall_03 alternative LOD header, invalid count 858918916 | Resolve count/map packing, verify every range. |
 | MMB-04 | OPEN | Spikyhand MMB22 | Version-specific reader, all observed LODs. |
@@ -28,7 +28,9 @@ Status: OPEN = actionable; PARTIAL = implemented incompletely or provisionally; 
 | MMB-12 | PARTIAL | Normal W discarded; tangent axes/handedness unresolved, only color0, constrained UV and position encodings | Decode meaningful components and coordinate conventions, including V flip; test all observed channels. |
 | MMB-13 | OPEN | Later failures obscured by first rejection | Corpus 36/36 all actual LODs, with explicit reasons for any remaining unsupported data; never silently skip mesh sections. |
 
-First-failure inventory:
+Post-MMB-01 corpus: 30/36 decode all LODs; 29/36 also construct bind frames. The previously working 22 models/80 model-LOD combinations are field-for-field unchanged. Six parser failures remain (MMB-02/03/04/05); one independent bind conflict (RIG-04).
+
+Original first-failure inventory:
 - MMB-01: Rabbit 01 msh_eyes_lowPoly; Rat 01 msh_eyes_lowPoly; Skeleton 01 msh_guitare; Skeleton 02 msh_armRight_lowpoly; Teensie King msh_kingDiamond; Princess msh_princessDiamond; Queen msh_queenDiamond1; Ride msh_prisonerClothes.
 - MMB-02: Rabbid 01 msh_teeth (includes bs_teeth_bwah morph); Teensie 02 msh_wateringCan_02; Teensie 04 msh_scalp_04.
 - MMB-03: Teensie 03 msh_weaponBall_03.
@@ -42,6 +44,7 @@ First-failure inventory:
 | RIG-01 | OPEN | 48-byte auxiliary transform records stored opaque; body 58, hair 206, 50 shared | Decode record meaning, index mapping and effect on deformation. |
 | RIG-02 | PARTIAL | Default vs bind pose, affine scale/shear and non-palette bones unresolved; current rigid bind-space approximation | Reconstruct source transform relationship, preserve correct source transforms, determine default pose (closed eyelids in current bind pose). Manual posing already passed Codex gate. |
 | RIG-03 | PARTIAL | Native attachments, mixed skeleton assembly, bone remapping, visibility/costume controllers absent | Resolve source resource links and correct attachment transforms, not guessed filename relationships. |
+| RIG-04 | OPEN | Teensie Ride per-mesh inverse bind conflicts for four bones (hat and queen hair) | Preserve per-mesh bind transforms and determine correct rig/mesh-space relationship without picking an arbitrary matrix. All five physical LODs decode already. |
 | MORPH-01 | PARTIAL | Inline semantic 9 half4 xyz; 42 names recovered; corrective brow outlier 0.91857 confirmed source value. No corrective drivers or alternate encoding. | Resolve scaling/space/channel meanings and corrective association, no clamping; decode observed variants. |
 | MORPH-02 | BLOCKED | Texture-backed blendshape DDS (parts 324/450); engine vertex_morph.h (0); specialized shader payloads | Decode vertex indexing, deltas, packing and relationship to inline data; import appropriate keys. |
 | MORPH-03 | OPEN/BLOCKED | BV2 driver graphs, corrective controls and facial resource links | Decode available graph structure first; obtain missing relevant payloads if necessary; native mappings rather than invented drivers. |
@@ -99,7 +102,7 @@ Other indexed resource categories have no complete supplied sample and are not s
 
 ## Release gates and execution order
 
-1. MMB-01/02, then rerun corpus and continue MMB-03/04/05/06/13. Record actual attributes and downstream failures.
+1. MMB-01 completed; next MMB-02, then rerun corpus and continue MMB-03/04/05/06/13. Record actual attributes and downstream failures.
 2. Account for ignored MMB fields (07–12), auxiliary transforms (RIG-01/02) and inline morph interpretation (MORPH-01). In parallel decode available BV2/Juice, then native associations.
 3. Material shader resources and texture-backed morphs as available. Validate actual textured import. Do not invent source data.
 4. Animation reader and Actions; other character resource links.

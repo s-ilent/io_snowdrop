@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.20.0 (experimental)
+# Snowdrop Blender Tools — v0.21.0 (experimental)
 
 Modern MMB24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
 
@@ -33,7 +33,7 @@ The extractor uses libzstd (a system shared library); only observed WEST v43 cod
 
 `blender -b --factory-startup --python-exit-code 1 --python tests/blender_smoke.py`
 
-Run these scripts locally; the automatic workflow has been removed. The previous synthetic Blender 4.5.0 test passed, but the current version has not been tested inside Blender. Real-character Blender validation is still outstanding. The standalone tests cover synthetic data, and the private local corpus was audited separately: 22/36 complete models decode all available LODs and produce rest frames. This includes realtime/worldmap Rayman, costume-shop body and hair, costume 04 and 12. 14 models remain unsupported. No asset binaries are included. No claim of real-character visual parity until the real model checks pass.
+Run these scripts locally; the automatic workflow has been removed. The previous synthetic Blender 4.5.0 test passed, but the current version has not been tested inside Blender. Real-character Blender validation is still outstanding. The standalone tests cover synthetic data, and the private local corpus was audited separately: 30/36 complete models decode all available LODs; 29/36 also produce rest frames. This includes realtime/worldmap Rayman, costume-shop body and hair, costume 04 and 12. Six models remain undecoded; Teensie Ride decodes all geometry but has conflicting per-mesh inverse binds. No asset binaries are included. No claim of real-character visual parity until the real model checks pass.
 
 ## STF2 textures (experimental)
 
@@ -50,7 +50,7 @@ Use `--inventory-only` to inspect the plans without archive data. Omit `--png` t
 
 `blender -b --factory-startup --python-exit-code 1 --python tests/blender_character.py -- body.mmb hair.mmb [texture_dir]`
 
-For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 40 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
+For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 44 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
 
 For the detailed offline acceptance procedure, fixture hashes, numerical tolerances, and reporting requirements, see [Local Rayman acceptance](research/local_validation.md). The expanded character gate accepts `--report` and `--save-blend` after its positional arguments. No automated CI is used.
 
@@ -77,3 +77,5 @@ Important fix: core skeleton data is identical between realtime body and hair bu
 ## Import presentation
 
 The importer selects the new rig, groups bones by source names for posing, and initially hides Rayman helicopter alternatives when normal hair is present. All geometry, hierarchy and morphs remain intact; Show helicopter alternatives overrides the visibility default. Image datablocks are reused within an import by resolved path and color space. Optional Pack textures embeds images in the blend file. No Blender runtime validation of this revision yet; local standalone tests passed.
+
+MMB-01 non-GPU rigid skin is implemented: an index-only format-15 record carries one palette-local index and three zero bytes, with implicit unit weight. See [validation](research/mmb01_rigid_skin.md) and [implementation backlog](IMPLEMENTATION_BACKLOG.md).

@@ -91,6 +91,11 @@ def headers(data):
             require({c for sem,c in source if sem==9}==set(range(len(names))),'morph names/attributes disagree')
         else: require(not names,'unexpected inline morph table')
         required={(0,0):11,(2,0):14,(3,0):15,(4,0):61,(5,0):61}
+        rigid_skin=not gpu and (2,0) not in source
+        if rigid_skin:
+            del required[(2,0)]
+            require((2,1) not in source and (3,1) not in source,
+                    'unsupported rigid skin descriptors')
         optional={(2,1):14,(3,1):15}
         optional.update({(9,i):7 for i in range(len(names))})
         if not gpu: optional.update({(7,i):19 for i in range(len(scales))}); optional[(8,0)]=14
@@ -130,8 +135,15 @@ def decode(data,lod=0):
                 raw=get((7,c),i); uv[c].append(tuple(v/scale for v in raw))
                 if gpu and c==0: require(raw==struct.unpack_from('<2h',data,q[1]+16*i),'GPU UV correspondence mismatch')
             if (8,0) in attrs: colors.append(tuple(v/255 for v in get((8,0),i)))
-            ws=get((2,0),i,True); ids=get((3,0),i,True)
-            if (2,1) in source: ws+=get((2,1),i,True); ids+=get((3,1),i,True)
+            ids=get((3,0),i,True)
+            if (2,0) not in source:
+                # Observed non-GPU rigid skin: one palette index, three zero bytes.
+                require(not gpu and ids[1:]==(0,0,0),
+                        'unsupported rigid skin indices')
+                ws=(255,0,0,0)
+            else:
+                ws=get((2,0),i,True)
+                if (2,1) in source: ws+=get((2,1),i,True); ids+=get((3,1),i,True)
             require(sum(ws)==255 and all(k<len(palette) for v,k in zip(ws,ids) if v),'invalid skin weights')
             merged={}
             for v,k in zip(ws,ids):
