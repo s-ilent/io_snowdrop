@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.33.0 (experimental)
+# Snowdrop Blender Tools — v0.34.0 (experimental)
 
 Modern MMB22–24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
 
@@ -103,3 +103,5 @@ RIG-01/02 decode file-local auxiliary inverse reference matrices and implement e
 Experimental opt-in Source pose rig mode uses affine source controls and distinct deform chains for per-mesh inverse binds. Neutral bind-space remains default. Four new reference tests and real Rayman algebra comparison passed; native Blender validation is required. Run `blender -b --python-exit-code 1 --python tests/blender_affine_gate.py -- body.mmb hair.mmb`. See [affine rig research](research/rig02_04_affine_plan.md).
 
 ANIM-01 envelope reader and hierarchy-safe binding are available as `io_snowdrop.anim_container.parse`, `inspect_binding`, and `bind_locals`. 552 real Rayman-named clips pass envelope validation; 509 have structurally compatible skeletons (64 exact, 445 subsets). ACL decompression and Blender Actions are not implemented yet. See [animation research](research/anim01_binding.md).
+
+ACL version-5 integer-frame reference decompression is available in `io_snowdrop.acl5`. Use `open_clip(parse(data))`, `sample(frame)` and `bound_locals(...)` for hierarchy-compatible source matrices. Observed variable-format ACL tracks only; Blender Actions, subframe playback, root-motion policy and native cross-check remain pending. See [ACL research](research/anim02_acl5.md).

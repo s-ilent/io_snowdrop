@@ -84,8 +84,8 @@ Original first-failure inventory:
 
 | ID | Status | Gap | Completion criteria |
 |---|---|---|---|
-| ANIM-01 | PARTIAL | ANIM22/23 ACL envelope parser integrated; 552 real Rayman-named clips pass. All use ACL version 5. | Decode actual ACL samples, other codecs and suffix records; see research/anim01_binding.md. |
-| ANIM-02 | PARTIAL | Hierarchy-safe exact-name local binding implemented; 64 exact, 445 subset, 43 incompatible Rayman clips. | Decode ACL version 5, verify reference/default track and local/root-motion conventions; other codecs remain. |
+| ANIM-01 | PARTIAL | ANIM22/23 ACL envelope parser integrated; all 552 Rayman-named ACL payloads decode integer samples. | Other codecs and suffix records remain open; see research/anim01_binding.md and research/anim02_acl5.md. |
+| ANIM-02 | PARTIAL | Observed ACL version-5 variable formats decoded, with integer-frame sampling, checksum, default/constant tracks and source local TRS conversion. Rayman reference pose matches MMB local matrices within compression error. | Native ACL cross-check of animated tracks, subframe playback, root-motion policy and other codecs remain; see research/anim02_acl5.md. |
 | ANIM-03 | OPEN | No Blender Actions, timing, quaternion/scale channels, morph animation, retargeting | Import verified clips and tracks onto matching armature; preserve timing and root motion. |
 | ANIM-04 | OPEN | .serveranim (1775 complete), .manimsys (276), .manimsubsys (54) | Identify data relationships and character-relevant animation control data. |
 | ANIM-05 | BLOCKED | animationmapping/list, animconstantmapping/list, manimevent/track, manimsync, manimsysbin, mbakedaniminfo, biksolver_graph | Inspect sample payloads when available; implement character-relevant links, mapping and events. |
