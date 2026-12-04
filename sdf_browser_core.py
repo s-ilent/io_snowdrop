@@ -174,22 +174,32 @@ class Catalog:
         return chunks,p
 
     def inspect(self,e,mode='top',bc1=True):
-        row={'path':e.path,'status':'ready','parts':[],'missing_parts':[],'raw_bytes':sum(c.raw_size for c in e.chunks)}
+        row={'path':e.path,'status':'ready','parts':[],'missing_parts':[],
+             'all_parts':sorted({c.part for c in e.chunks}),
+             'raw_bytes':sum(c.raw_size for c in e.chunks),'chunks':[]}
         try:chunks,p=self.requirements(e,mode,bc1)
         except (ValueError,OSError) as exc:
-            row.update(status='unsupported',diagnostic=str(exc));return row
-        row['parts']=sorted({c.part for c in chunks})
+            chunks=None;p=None
+            row.update(status='unsupported',diagnostic=str(exc))
+        required_ids=None if chunks is None else {id(c) for c in chunks}
+        issues=[]
+        for i,c in enumerate(e.chunks):
+            path,size,error=self.part(c.part)
+            required=None if required_ids is None else id(c) in required_ids
+            available=path is not None and c.offset+c.stored_size<=size
+            diagnostic=error if path is None else (None if available else f'{path.name}: chunk outside file')
+            row['chunks'].append({'index':i,'part':c.part,'archive':archive_name(c.part),
+                'offset':c.offset,'stored_bytes':c.stored_size,'raw_bytes':c.raw_size,
+                'codec':c.codec,'required':required,'available':available,'diagnostic':diagnostic})
+            if required:
+                row['parts'].append(c.part)
+                if not available:
+                    row['missing_parts'].append(c.part);issues.append(diagnostic)
+                if c.codec not in (None,19):issues.append(f'unsupported codec {c.codec}')
+        row['parts']=sorted(set(row['parts']))
+        row['missing_parts']=sorted(set(row['missing_parts']))
         if p:
             row.update(width=p.width,height=p.height,dxgi=p.dxgi,provisional_format=p.provisional)
-        issues=[]
-        for c in chunks:
-            path,size,error=self.part(c.part)
-            if path is None or c.offset+c.stored_size>size:
-                row['missing_parts'].append(c.part)
-                if error:issues.append(error)
-                else:issues.append(f'{path.name}: chunk outside file')
-            if c.codec not in (None,19):issues.append(f'unsupported codec {c.codec}')
-        row['missing_parts']=sorted(set(row['missing_parts']))
         if issues:
             row.update(status='missing parts' if row['missing_parts'] else 'unsupported',diagnostic='; '.join(sorted(set(issues))))
         return row

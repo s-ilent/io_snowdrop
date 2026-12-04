@@ -1,5 +1,6 @@
 """PySide6 standalone SDF model and related-resource extractor."""
 import sys
+import json
 from pathlib import Path
 from threading import Event
 
@@ -65,8 +66,9 @@ class Window(QMainWindow):
             self.kind.addItem(name,ext)
         self.search_button=QPushButton('Search');searchbar.addWidget(self.query,1);searchbar.addWidget(self.kind);searchbar.addWidget(self.search_button)
         self.search_button.clicked.connect(self.search);self.query.returnPressed.connect(self.search)
+        self.copy_parts=QPushButton('Copy selected archive details');self.copy_parts.clicked.connect(self.copy_selected_details);searchbar.addWidget(self.copy_parts)
         self.search_label=QLabel('Open a table of contents to begin.');tl.addWidget(self.search_label)
-        self.results=table(['Resource path','Availability','Archive parts','Raw size'])
+        self.results=table(['Resource path','Availability','All source archives','Raw size'])
         self.results.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.Stretch);self.results.horizontalHeader().setStretchLastSection(False)
         tl.addWidget(self.results,1)
         self.results.doubleClicked.connect(lambda _:self.build_plan())
@@ -81,7 +83,7 @@ class Window(QMainWindow):
         for w in (self.related,self.animations,self.bc1,self.mode,self.plan_button):options.addWidget(w)
         bottom=QWidget();bl=QVBoxLayout(bottom);bl.setContentsMargins(0,0,0,0);splitter.addWidget(bottom)
         self.plan_label=QLabel('Extraction plan — select models above.');bl.addWidget(self.plan_label)
-        self.plan_table=table(['Extract','Resource path','Status','Missing archives','Reason'])
+        self.plan_table=table(['Extract','Resource path','Status','Required archives','Missing archives','Reason'])
         self.plan_table.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.Stretch)
         bl.addWidget(self.plan_table,1)
         buttons=QHBoxLayout();bl.addLayout(buttons)
@@ -90,14 +92,15 @@ class Window(QMainWindow):
         self.folder_button=QPushButton('Open output folder');self.folder_button.clicked.connect(self.open_output)
         self.database=QCheckBox('Build resource database');self.database.setChecked(True)
         self.database.setToolTip('Keep source bytes, decoded records and dependency candidates in snowdrop-resources.sqlite3')
-        for w in (self.all_button,self.none_button,self.folder_button,self.database):buttons.addWidget(w)
+        self.copy_plan=QPushButton('Copy archive report');self.copy_plan.clicked.connect(self.copy_plan_details)
+        for w in (self.all_button,self.none_button,self.folder_button,self.database,self.copy_plan):buttons.addWidget(w)
         buttons.addStretch();buttons.addWidget(self.extract_button)
         self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.setMaximumBlockCount(1000);self.log.setMaximumHeight(110);layout.addWidget(self.log)
         status=QHBoxLayout();layout.addLayout(status);self.status=QLabel('Ready');self.progress=QProgressBar();self.progress.setValue(0)
         self.cancel_button=QPushButton('Cancel');self.cancel_button.clicked.connect(self.cancel_task)
         status.addWidget(self.status,1);status.addWidget(self.progress);status.addWidget(self.cancel_button)
         self.controls=[self.toc,self.root,self.output,self.open_button,self.query,self.kind,self.search_button,self.results,
-                       self.related,self.animations,self.bc1,self.mode,self.plan_button,self.plan_table,self.all_button,self.none_button,self.extract_button,self.database,*self.path_buttons]
+                       self.related,self.animations,self.bc1,self.mode,self.plan_button,self.plan_table,self.all_button,self.none_button,self.extract_button,self.database,self.copy_parts,self.copy_plan,*self.path_buttons]
         for w in (self.related,self.animations,self.bc1):w.toggled.connect(self.invalidate_plan)
         self.mode.currentIndexChanged.connect(self.invalidate_plan)
         self.root.textChanged.connect(self.invalidate_catalog);self.toc.textChanged.connect(self.invalidate_catalog)
@@ -130,8 +133,8 @@ class Window(QMainWindow):
     def set_idle(self):
         busy=self.task is not None
         for w in self.controls:w.setEnabled(not busy)
-        for w in (self.query,self.kind,self.search_button,self.results,self.plan_button):w.setEnabled(not busy and self.catalog is not None)
-        for w in (self.plan_table,self.all_button,self.none_button,self.extract_button):w.setEnabled(not busy and self.plan_data is not None)
+        for w in (self.query,self.kind,self.search_button,self.results,self.plan_button,self.copy_parts):w.setEnabled(not busy and self.catalog is not None)
+        for w in (self.plan_table,self.all_button,self.none_button,self.extract_button,self.copy_plan):w.setEnabled(not busy and self.plan_data is not None)
         self.cancel_button.setEnabled(busy)
 
     def start(self,fn,done):
@@ -177,9 +180,9 @@ class Window(QMainWindow):
         self.result_entries=entries;self.results.setRowCount(len(entries))
         for i,e in enumerate(entries):
             row=self.catalog.inspect(e,self.mode.currentData(),self.bc1.isChecked())
-            values=(e.path,row['status'],', '.join(str(p) for p in row['parts']),f"{row['raw_bytes']:,}")
+            values=(e.path,row['status'],', '.join(archive_name(p) for p in row['all_parts']),f"{row['raw_bytes']:,}")
             for j,value in enumerate(values):
-                cell=item(value);cell.setToolTip(row.get('diagnostic',e.path));self.results.setItem(i,j,cell)
+                cell=item(value);cell.setToolTip(self.archive_tooltip(row));self.results.setItem(i,j,cell)
         self.search_label.setText(f'{len(entries):,} results'+(' (limited; refine your search)' if truncated else '')+' — Ctrl/Shift to select multiple resources')
         if entries:self.results.selectRow(0)
 
@@ -198,12 +201,43 @@ class Window(QMainWindow):
             available=row['status']=='ready';ready+=available
             cell=item('');cell.setFlags((cell.flags()|Qt.ItemFlag.ItemIsUserCheckable) if available else (cell.flags()&~Qt.ItemFlag.ItemIsEnabled))
             cell.setCheckState(Qt.CheckState.Checked if available else Qt.CheckState.Unchecked);self.plan_table.setItem(i,0,cell)
-            values=(row['path'],row['status'],', '.join(archive_name(p) for p in row['missing_parts']),'; '.join(row['reasons']))
+            values=(row['path'],row['status'],', '.join(archive_name(p) for p in row['parts']) or 'Unknown',', '.join(archive_name(p) for p in row['missing_parts']),'; '.join(row['reasons']))
             for j,value in enumerate(values,1):
-                cell=item(value);cell.setToolTip(row.get('diagnostic',value));self.plan_table.setItem(i,j,cell)
+                cell=item(value);cell.setToolTip(self.archive_tooltip(row)+'\n'+value);self.plan_table.setItem(i,j,cell)
         self.plan_label.setText(f'{ready:,} ready / {len(rows):,} planned — unavailable files listed, not extracted')
         self.status.setText('Plan ready')
         for diagnostic in plan['diagnostics']:self.log.appendPlainText(diagnostic)
+
+    def archive_tooltip(self,row):
+        lines=[row['path'],row['status']]
+        if row.get('diagnostic'):lines.append(row['diagnostic'])
+        for c in row.get('chunks',[]):
+            required='required' if c['required'] else 'not required' if c['required'] is False else 'requirement unknown'
+            available='available' if c['available'] else 'unavailable'
+            lines.append(f"#{c['index']} {c['archive']} @ {c['offset']:#x}, {c['stored_bytes']:,} stored bytes — {required}, {available}")
+        return '\n'.join(lines)
+
+    def copy_archive_rows(self,rows,mode):
+        if not rows:return
+        report={'schema':'snowdrop.archive_report/1','toc':str(self.catalog.toc),
+                'texture_mode':mode,
+                'source_archives':sorted({c['archive'] for r in rows for c in r.get('chunks',[])}),
+                'required_archives':sorted({archive_name(p) for r in rows for p in r['parts']}),
+                'missing_archives':sorted({archive_name(p) for r in rows for p in r['missing_parts']}),
+                'resources':rows}
+        QApplication.clipboard().setText(json.dumps(report,ensure_ascii=False,indent=2))
+        self.status.setText(f'Copied archive report for {len(rows):,} resources')
+
+    def copy_selected_details(self):
+        if not self.catalog or self.task:return
+        self.catalog.parts.clear()
+        rows=[self.catalog.inspect(self.result_entries[i.row()],self.mode.currentData(),self.bc1.isChecked())
+              for i in self.results.selectionModel().selectedRows()]
+        self.copy_archive_rows(rows,self.mode.currentData())
+
+    def copy_plan_details(self):
+        if self.plan_data and not self.task:
+            self.copy_archive_rows(self.plan_data['rows'],self.plan_data['texture_mode'])
 
     def check_all(self,checked):
         for i,row in enumerate(self.plan_data['rows']):
