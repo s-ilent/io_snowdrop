@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.15.0 (experimental)
+# Snowdrop Blender Tools — v0.16.0 (experimental)
 
 Modern MMB24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
 
@@ -19,7 +19,7 @@ A Principled BSDF material is created per mesh. Select a directory containing ex
 }
 ```
 
-Use already converted conventional RGB tangent-space normal maps and scalar roughness/metallic maps for the optional roles. Packed material and normal channels are not inferred. Actual textures are not present in the supplied model archive parts. DDS header reconstruction is not supported by the included extraction utility. Ambiguous/missing images are logged, and no arbitrary match is selected.
+Use already converted conventional RGB tangent-space normal maps and scalar roughness/metallic maps for the optional roles. Packed material and normal channels are not inferred. Actual textures are not present in the supplied model archive parts. The separate STF2 texture tool below supports validated highest-mip plans; actual game payload validation is still pending. DDS filenames fall back to corresponding PNG files if no DDS match exists. Ambiguous/missing images are logged, and no arbitrary match is selected.
 
 ## Extract models from local archives
 
@@ -33,4 +33,15 @@ The extractor uses libzstd (a system shared library); only observed WEST v43 cod
 
 `blender -b --factory-startup --python-exit-code 1 --python tests/blender_smoke.py`
 
-The latter requires a local Blender installation and has not been run in the development environment. The standalone tests cover synthetic data, and the private local corpus was audited separately: 22/36 complete models decode all available LODs and produce rest frames. This includes realtime/worldmap Rayman, costume-shop body and hair, costume 04 and 12. 14 models remain unsupported. No asset binaries are included. No claim of native Blender or visual parity until the smoke test and real model checks pass.
+The synthetic Blender smoke test passed on official Blender 4.5.0 in [GitHub Actions run 47336110879](https://github.com/s-ilent/io_snowdrop/actions/runs/47336110879). Real-character Blender validation is still outstanding. The standalone tests cover synthetic data, and the private local corpus was audited separately: 22/36 complete models decode all available LODs and produce rest frames. This includes realtime/worldmap Rayman, costume-shop body and hair, costume 04 and 12. 14 models remain unsupported. No asset binaries are included. No claim of real-character visual parity until the real model checks pass.
+
+## STF2 textures (experimental)
+
+The 12 Rayman 01 textures have validated metadata plans and all their highest mips are in install part 370. Only that archive is needed for this deliberately single-mip workflow. With libzstd and optional Pillow installed:
+
+```sh
+python -m pip install Pillow
+python snowdrop_dds.py /path/to/sdf.sdftoc extracted --include '*chr_rayman_01/textures/*.dds' --allow-bc1 --png --report texture_report.json
+```
+
+Use `--inventory-only` to inspect the plans without archive data. Omit `--png` to retain the original compressed block data in a reconstructed DDS. BC1 is inferred for four textures; the flag explicitly enables those candidates. Legacy DXT1 headers do not retain an sRGB flag; set image color space by usage. BC4 and BC7 carry explicit DXGI IDs. No channel swizzles, packed-map interpretation, small mip chains, arrays or morph texture reconstruction. Only synthetic blocks have been tested through Pillow. See [STF2 notes](research/stf2.md).

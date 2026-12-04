@@ -25,6 +25,9 @@ def material_for(mesh, model, root, mapping, created, images, warnings):
         candidate=(root/filename).resolve()
         if not candidate.is_relative_to(root.resolve()): raise FormatError('material path outside texture root')
         matches=[candidate] if candidate.is_file() else [x for x in root.rglob(Path(filename).name) if x.is_file()]
+        if not matches and candidate.suffix.lower()=='.dds':
+            converted=candidate.with_suffix('.png')
+            matches=[converted] if converted.is_file() else [x for x in root.rglob(converted.name) if x.is_file()]
         if len(matches)!=1:
             warnings.append(f'{mesh.name}: missing/ambiguous {filename}');continue
         try: image=bpy.data.images.load(str(matches[0]),check_existing=False)
