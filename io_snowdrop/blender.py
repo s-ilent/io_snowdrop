@@ -69,7 +69,7 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
     return mat
 
 
-def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False):
+def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True):
     decoded=[]; lod_selection=[]
     for p in paths:
         p=Path(p); selection=[]
@@ -95,19 +95,30 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
     root=Path(textures) if textures else decoded[0][0].parent
     require(root.is_dir(),'texture root does not exist'); mapfile=root/'snowdrop_materials.json'
     mapping=json.loads(mapfile.read_text(encoding='utf-8')) if mapfile.is_file() else {}
-    facial=[]
+    from .preview_profile import load_profile, alternate_labels
+    profile=load_profile(preview_profile) if preview_profile else load_profile() if use_legacy_preview and not native_graph else {}
+    source_documents=None;source_diagnostics=[]
     if native_graph:
-        from .native_materials import load_materials,load_facial,native_mapping
-        mapping=native_mapping(decoded,load_materials(native_graph),mapping)
-        facial=load_facial(native_graph)
-    sections=assemble(decoded,mapping,deduplicate)
+        from .source_documents import SourceDocuments
+        from .native_materials import load_materials,load_facial,native_mapping,facial_mapping
+        source_documents=SourceDocuments()
+        try:
+            records=load_materials(native_graph,sources=source_documents,diagnostics=source_diagnostics)
+            mapping=native_mapping(decoded,records,mapping)
+        except FormatError as exc:source_diagnostics.append('Material conversion: '+str(exc))
+        if 'visuals' in source_documents.documents:
+            try:
+                facial=load_facial(native_graph,document=source_documents.documents['visuals'])
+                mapping=facial_mapping(decoded,facial,mapping)
+            except FormatError as exc:source_diagnostics.append('Facial binding: '+str(exc))
+    sections=assemble(decoded,mapping,deduplicate,profile)
     lookup=TextureLookup(root); image_cache={}
-    alternates=alternate_sections(sections)
-    categories=bone_categories(bones)
+    alternates=alternate_labels(sections,profile)
+    categories=bone_categories(bones,profile)
     axis=Matrix.Identity(3) if raw_axes else Matrix(((1,0,0),(0,0,-1),(0,1,0)))
     basis=axis.to_4x4(); mats=[basis@Matrix(x)@basis.inverted() for x in frames]
     scene=context.scene; col=bpy.data.collections.new(decoded[0][0].stem);scene.collection.children.link(col)
-    objects=[]; mesh_data=[]; arms=[]; materials=[]; images=[]; warnings=[]
+    objects=[]; mesh_data=[]; arms=[]; materials=[]; images=[]; texts=[]; warnings=list(source_diagnostics)
     active=context.view_layer.objects.active; selected=list(context.selected_objects)
     try:
         arm=bpy.data.armatures.new(col.name+'_Rig');arms.append(arm);rig=bpy.data.objects.new(arm.name,arm);objects.append(rig);col.objects.link(rig);rig.show_in_front=True;arm.display_type='STICK'
@@ -135,7 +146,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                 collections[category]=arm.collections.new(category)
             collections[category].assign(arm.bones[names[i]])
         for category,collection in collections.items():
-            collection.is_visible=category not in ('Correctives','Technical')
+            collection.is_visible=category not in profile.get('hidden_categories',[])
         if nodes is None:
             rig['snowdrop_rig_mode']='Neutral bind-space rig; affine scale/shear retained as metadata, not Blender rest transforms'
         else:
@@ -189,19 +200,23 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                 mesh.materials.append(material_for(m,lookup,section.roles,materials,images,warnings,image_cache,pack_textures))
                 if native_graph:
                     native=section.roles.get('native_material')
-                    if native:
-                        shapes=[r for r in facial if (r['model'],r['mesh'])==(native['model'],native['mesh'])]
-                        if shapes:obj['snowdrop_source_facial_bindings']=json.dumps(shapes,allow_nan=False)
-                    else:warnings.append(f'{m.name}: no native graph material target')
+                    shapes=section.roles.get('source_facial_bindings')
+                    if shapes:obj['snowdrop_source_facial_bindings']=json.dumps(shapes,allow_nan=False)
+                    if not native:warnings.append(f'{m.name}: no native graph material target')
                 if id(section) in alternates:
-                    obj['snowdrop_alternate_geometry']='Helicopter mode'
+                    obj['snowdrop_alternate_geometry']=alternates[id(section)]
                     context.view_layer.update()
                     obj.hide_set(not show_alternates);obj.hide_render=not show_alternates
         col['source_auxiliary_tables']=json.dumps([{'path':str(p),'inverse_transforms':{str(i):m for i,m in auxiliary_inverse_binds(bs,aux).items()}} for p,bs,aux,_ in decoded])
         if native_facial:
             from .blender_facial import install_facial
             col['source_facial_driver_count']=install_facial(rig,objects)
-        if native_graph:col['source_visuals_graph']=str(native_graph)
+        if native_graph:
+            col['source_visuals_graph']=str(native_graph)
+            txt=bpy.data.texts.new(col.name+' | BV2 source.json');texts.append(txt)
+            txt.write(json.dumps(source_documents.snapshot(),ensure_ascii=False,allow_nan=False,separators=(',',':')))
+            txt.use_fake_user=True;col['snowdrop_source_document_text']=txt.name
+        col['snowdrop_preview_profile']=str(preview_profile) if preview_profile else 'legacy' if profile else 'none'
         col['source_lod_mode']=lod_mode;col['source_requested_lod']=lod
         col['source_lod_selection']=json.dumps(lod_selection)
         col['source_material_warnings']=json.dumps(warnings)
@@ -214,6 +229,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         for m in materials:bpy.data.materials.remove(m)
         for i in images:
             if not i.users:bpy.data.images.remove(i)
+        for txt in texts:bpy.data.texts.remove(txt)
         bpy.data.collections.remove(col);raise
     finally:
         for obj in context.selected_objects:obj.select_set(False)
@@ -230,15 +246,17 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     rig_mode:EnumProperty(name='Rig mode',items=[('bind','Neutral bind','Existing neutral bind-space rig'),('affine','Source pose (experimental)','Affine source controls and per-bind deform chains')],default='bind')
     morphs:BoolProperty(name='Experimental morph targets',default=True)
     deduplicate:BoolProperty(name='Deduplicate identical sections',default=True)
-    show_alternates:BoolProperty(name='Show helicopter alternatives',default=False)
+    show_alternates:BoolProperty(name='Show preview alternatives',default=False)
     pack_textures:BoolProperty(name='Pack textures into blend',default=False)
     raw_axes:BoolProperty(name='Keep source axes',default=False)
     textures:StringProperty(name='Texture directory',subtype='DIR_PATH')
     native_graph:StringProperty(name='Native visuals graph (optional)',subtype='FILE_PATH')
     native_facial:BoolProperty(name='Native facial drivers (experimental)',default=False)
+    preview_profile:StringProperty(name='Custom preview profile (optional)',subtype='FILE_PATH')
+    use_legacy_preview:BoolProperty(name='Legacy preview (without native graph)',default=True)
     def execute(self,context):
         paths=[Path(self.directory)/f.name for f in self.files] or [Path(self.filepath)]
-        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial)
+        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial,bpy.path.abspath(self.preview_profile) if self.preview_profile else '',self.use_legacy_preview)
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         for obj in context.selected_objects: obj.select_set(False)
         rig.select_set(True);context.view_layer.objects.active=rig

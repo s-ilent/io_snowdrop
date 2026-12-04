@@ -14,39 +14,16 @@ def blender_tangent(tangent, raw_axes=False):
     return (x,y,z,-w) if raw_axes else (x,-z,y,-w)
 
 
-def bone_categories(bones):
-    """Group Rayman-style bones by explicit source names and ancestry.
-
-    Unknown rigs stay in Body; no hierarchy or rest transform is changed.
-    """
-    result=[]
-    for b in bones:
-        n=b.name.lower()
-        parent=result[b.parent] if b.parent>=0 else ''
-        if n.endswith('_corrective'):
-            group='Correctives'
-        elif n in ('marker','def_msh_visibility','def_vfx_0') or n.startswith(('ref_attachment','def_facepanel','def_carry')):
-            group='Technical'
-        elif 'hair' in n or 'helico' in n or '_wing_' in n or parent=='Hair':
-            group='Hair'
-        elif any(k in n for k in ('_thumb_','_index','_middle','_pinky','_ring')) or parent=='Fingers':
-            group='Fingers'
-        elif n=='def_head' or n.startswith('def_head_squash'):
-            group='Body'
-        elif n.startswith('def_headsquash') or 'brow' in n or parent=='Face':
-            group='Face'
-        else:
-            group='Body'
-        result.append(group)
-    return result
+def bone_categories(bones, profile=None):
+    """Presentation categories only; never modify source skeleton data."""
+    from .preview_profile import load_profile, categories
+    return categories(bones,load_profile() if profile is None else profile)
 
 
-def alternate_sections(sections):
-    """Hide only known Rayman helicopter alternatives when regular hair exists."""
-    rayman=[s for s in sections if 'chr_rayman_01_' in s.path.stem.lower()]
-    if not any(s.mesh.name=='msh_hair' for s in rayman):
-        return set()
-    return {id(s) for s in rayman if s.mesh.name in ('msh_helico','msh_hair_helico')}
+def alternate_sections(sections, profile=None):
+    """Compatibility wrapper for declarative preview visibility rules."""
+    from .preview_profile import load_profile, alternate_labels
+    return set(alternate_labels(sections,load_profile() if profile is None else profile))
 
 
 class TextureLookup:

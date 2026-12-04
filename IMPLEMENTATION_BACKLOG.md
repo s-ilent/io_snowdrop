@@ -128,3 +128,9 @@ Other indexed resource categories have no complete supplied sample and are not s
 5. Release documentation and cleanup, only after implementation. Current standalone 40 tests are a baseline, not completeness. Local Blender acceptance on actual assets at release revision; no CI. No repeated pose work unless new code requires regression testing.
 
 First usable character release requires all observed character mesh variants in the complete corpus, meaningful skeletal data and morph support, source-driven basic materials, explicit remaining unsupported data, and actual Blender validation. Full character support also includes animation. No full-game or all-Snowdrop coverage claim.
+
+## Source-first architecture follow-up (v0.42)
+
+- Implemented indexed BV2 snapshots and data-driven preview profile; facial association independent of shader conversion. Actual default visuals preserve all 312 inputs and 42 shape bindings even when five shadergraphs are absent. Native Blender save/reopen acceptance pending.
+- Next: extend persistent source records to all MMB LODs and ANIM payloads, resolve recursive external graph dependencies and compact BV2 scalar semantics, then consume verified source data in material/driver adapters. Do not mistake source coverage for runtime conversion support.
+- Current contracts: [architecture](docs/ARCHITECTURE.md), [formats](docs/FORMATS.md), [workflow](docs/WORKFLOW.md), [evidence](research/source_first_v042.md).

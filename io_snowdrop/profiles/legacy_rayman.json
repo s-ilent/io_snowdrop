@@ -1,0 +1,153 @@
+{
+  "schema": 1,
+  "description": "Legacy preview only; not native material or visibility semantics.",
+  "rules": [
+    {
+      "model_contains": "rayman_01",
+      "materials": {
+        "msh_clothes": {
+          "base_color": "rayman_clothes_d.dds",
+          "packed_normal": "rayman_clothes_n.dds",
+          "packed_material": "rayman_clothes_m.dds"
+        },
+        "msh_head": {
+          "base_color": "raymanbody_d.dds",
+          "packed_normal": "raymanbody_n.dds",
+          "packed_material": "raymanbody_m.dds"
+        },
+        "msh_teeth_up": {
+          "base_color": "raymanbody_d.dds",
+          "packed_normal": "raymanbody_n.dds",
+          "packed_material": "raymanbody_m.dds"
+        },
+        "msh_teeth_dn": {
+          "base_color": "raymanbody_d.dds",
+          "packed_normal": "raymanbody_n.dds",
+          "packed_material": "raymanbody_m.dds"
+        },
+        "msh_tongue": {
+          "base_color": "raymanbody_d.dds",
+          "packed_normal": "raymanbody_n.dds",
+          "packed_material": "raymanbody_m.dds"
+        },
+        "msh_eyeball": {
+          "base_color": "raymanbody_d.dds",
+          "packed_normal": "raymanbody_n.dds",
+          "packed_material": "raymanbody_m.dds",
+          "iris_offset": "raymanbody_irisoffset.dds"
+        },
+        "msh_hair": {
+          "base_tint": [
+            0.52,
+            0.25,
+            0.035,
+            1.0
+          ],
+          "hair_alpha": "rayman_01_hair_m.dds",
+          "packed_normal": "rayman_01_hair_n.dds"
+        },
+        "msh_hair_helico": {
+          "base_tint": [
+            0.52,
+            0.25,
+            0.035,
+            1.0
+          ],
+          "hair_alpha": "rayman_01_hair_m.dds",
+          "packed_normal": "rayman_01_hair_n.dds"
+        },
+        "msh_eyebrows": {
+          "base_tint": [
+            0.12,
+            0.045,
+            0.015,
+            1.0
+          ],
+          "hair_alpha": "rayman_01_hair_m.dds",
+          "packed_normal": "rayman_01_hair_n.dds"
+        }
+      },
+      "alternates": [
+        {
+          "when_present": "msh_hair",
+          "meshes": [
+            "msh_helico",
+            "msh_hair_helico"
+          ],
+          "label": "Helicopter mode",
+          "model_contains": "chr_rayman_01_"
+        }
+      ]
+    }
+  ],
+  "bone_categories": [
+    {
+      "category": "Correctives",
+      "suffix": [
+        "_corrective"
+      ]
+    },
+    {
+      "category": "Technical",
+      "exact": [
+        "marker",
+        "def_msh_visibility",
+        "def_vfx_0"
+      ],
+      "prefix": [
+        "ref_attachment",
+        "def_facepanel",
+        "def_carry"
+      ]
+    },
+    {
+      "category": "Hair",
+      "contains": [
+        "hair",
+        "helico",
+        "_wing_"
+      ],
+      "parent": [
+        "Hair"
+      ]
+    },
+    {
+      "category": "Fingers",
+      "contains": [
+        "_thumb_",
+        "_index_",
+        "_middle_",
+        "_pinky_",
+        "_ring_"
+      ],
+      "parent": [
+        "Fingers"
+      ]
+    },
+    {
+      "category": "Body",
+      "exact": [
+        "def_head"
+      ],
+      "prefix": [
+        "def_head_squash"
+      ]
+    },
+    {
+      "category": "Face",
+      "prefix": [
+        "def_headsquash"
+      ],
+      "contains": [
+        "brow"
+      ],
+      "parent": [
+        "Face"
+      ]
+    }
+  ],
+  "hidden_categories": [
+    "Correctives",
+    "Technical"
+  ]
+}

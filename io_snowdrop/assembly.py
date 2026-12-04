@@ -5,21 +5,14 @@ from .mmb24 import Mesh
 FIELDS=('positions','triangles','normals','tangents','uv_layers','colors','weights','palette','morphs')
 
 
-def material_roles(mesh, model, mapping):
+from .preview_profile import load_profile, preview_material
+
+
+def material_roles(mesh, model, mapping, profile=None):
     for key in (model+':'+mesh.name, mesh.name):
         if key in mapping:
             return mapping[key]
-    if 'rayman_01' in model:
-        if mesh.name in ('msh_clothes', 'msh_head', 'msh_teeth_up', 'msh_teeth_dn', 'msh_tongue', 'msh_eyeball'):
-            base='rayman_clothes' if mesh.name=='msh_clothes' else 'raymanbody'
-            roles={'base_color':base+'_d.dds','packed_normal':base+'_n.dds','packed_material':base+'_m.dds'}
-            if mesh.name=='msh_eyeball': roles['iris_offset']='raymanbody_irisoffset.dds'
-            return roles
-        if mesh.name in ('msh_hair','msh_hair_helico','msh_eyebrows'):
-            # Approximate preview, not the original Snowdrop hair shader.
-            return {'base_tint':[0.52,0.25,0.035,1.0] if mesh.name!='msh_eyebrows' else [0.12,0.045,0.015,1.0],
-                    'hair_alpha':'rayman_01_hair_m.dds','packed_normal':'rayman_01_hair_n.dds'}
-    return {}
+    return preview_material(load_profile() if profile is None else profile,model,mesh.name)
 
 
 @dataclass
@@ -30,17 +23,18 @@ class Section:
     roles: dict
 
 
-def assemble(decoded, mapping=None, deduplicate=True):
+def assemble(decoded, mapping=None, deduplicate=True, profile=None):
     """Suppress identical same-name sections across different files only.
 
     Material assignments and physical LOD must match as well as every decoded
     mesh attribute. Preserve all contributing file paths; never merge vertices.
     """
     mapping={} if mapping is None else mapping
+    profile=load_profile() if profile is None else profile
     result=[]
     for path,_,_,meshes in decoded:
         for mesh in meshes:
-            roles=material_roles(mesh,path.stem,mapping)
+            roles=material_roles(mesh,path.stem,mapping,profile)
             found=None
             if deduplicate:
                 for section in result:

@@ -108,23 +108,34 @@ def pbr_channels(root, labels):
             if (v:=follow(source(metadata[0],pin))) is not None}
 
 
-def load_materials(path):
-    """Read explicit visuals compound and matching adjacent shadergraph files."""
-    path=Path(path);raw=path.read_bytes();root=decode(raw).root;maps={};hashes={};channels={};eyes={};hair={}
+def load_materials(path, *, sources=None, diagnostics=None):
+    """Read source graphs first; unsupported conversion does not discard inputs."""
+    from .source_documents import SourceDocuments
+    from .mmb24 import FormatError
+    sources=SourceDocuments() if sources is None else sources
+    diagnostics=[] if diagnostics is None else diagnostics
+    path=Path(path);doc=sources.read('visuals',path)
+    require(doc is not None,'cannot decode selected visuals graph')
+    root=doc.root;maps={};hashes={};channels={};eyes={};hair={}
     for shader in shader_paths(root):
         name=PurePosixPath(shader).with_suffix('.mshadergraph').name
-        candidate=path.parent/name
-        require(candidate.is_file(),'missing shader graph '+name)
-        payload=candidate.read_bytes();sg=decode(payload).root;maps[shader]=shader_inputs(sg)
-        channels[shader]=pbr_channels(sg,maps[shader])
+        sgdoc=sources.read(shader,path.parent/name)
+        maps[shader]={};channels[shader]={};eyes[shader]=None;hair[shader]=None
+        hashes[shader]=sources.entries[shader].get('sha256')
+        if sgdoc is None:
+            diagnostics.append(shader+': '+sources.entries[shader]['status']);continue
+        sg=sgdoc.root
+        try:maps[shader]=shader_inputs(sg)
+        except FormatError as exc:
+            diagnostics.append(shader+': '+str(exc));continue
         from .eye_surface import eye_routes
-        eyes[shader]=eye_routes(sg,maps[shader])
         from .hair_surface import hair_routes
-        hair[shader]=hair_routes(sg,maps[shader])
-        hashes[shader]=hashlib.sha256(payload).hexdigest()
+        for label,fn,target in [('dry PBR',pbr_channels,channels),('eye',eye_routes,eyes),('hair',hair_routes,hair)]:
+            try:target[shader]=fn(sg,maps[shader])
+            except FormatError as exc:diagnostics.append(shader+' '+label+': '+str(exc))
     rows=material_records(root,maps)
     for row in rows:
-        row['visuals_sha256']=hashlib.sha256(raw).hexdigest();row['shadergraph_sha256']=hashes[row['shader']]
+        row['visuals_sha256']=sources.entries['visuals']['sha256'];row['shadergraph_sha256']=hashes[row['shader']]
         row['dry_pbr_channels']=channels[row['shader']]
         if eyes[row['shader']] is not None:row['eye_surface']=eyes[row['shader']]
         if hair[row['shader']] is not None:row['hair_surface']=hair[row['shader']]
@@ -175,13 +186,13 @@ def native_mapping(decoded, records, mapping=None):
     return result
 
 
-def load_facial(path):
+def load_facial(path, *, document=None):
     """Retain every shape pin; unsupported graph operators are explicit."""
     from dataclasses import asdict
     from .graph_bindings import blend_bindings
     from .native_bindings import FacialInput, facial_input
     from .mmb24 import FormatError
-    root=decode(Path(path).read_bytes()).root;rows=[]
+    root=(document if document is not None else decode(Path(path).read_bytes())).root;rows=[]
     for binding in blend_bindings(root):
         graph=root
         for i in binding.graph:graph=graph_nodes(graph)[i].get('graph')
@@ -194,3 +205,23 @@ def load_facial(path):
             except FormatError as exc:row['unresolved']=str(exc)
             rows.append(row)
     return rows
+
+
+def facial_mapping(decoded, records, mapping):
+    """Bind shape inputs independently of material conversion or shader presence."""
+    result={k:dict(v) for k,v in mapping.items()};targets={}
+    for row in records:
+        key=PurePosixPath(row['model']).name,row['mesh']
+        targets.setdefault(key,[]).append(row)
+    entries=[(p,m) for p,_,_,ms in decoded for m in ms]
+    names=[p.name for p,_,_,_ in decoded];require(len(names)==len(set(names)),'ambiguous selected model basename')
+    for p,m in entries:
+        rows=targets.get((p.name,m.name))
+        if rows is None:
+            candidates=[targets[q.name,n.name] for q,n in entries if q!=p and (q.name,n.name) in targets and n.name==m.name and n.metadata['lod']==m.metadata['lod'] and all(getattr(n,k)==getattr(m,k) for k in FIELDS)]
+            if candidates:
+                require(all(c==candidates[0] for c in candidates),'conflicting duplicate facial bindings');rows=candidates[0]
+        if rows is not None:
+            dest=p.stem+':'+m.name
+            result.setdefault(dest,dict(result.get(m.name,{})))['source_facial_bindings']=rows
+    return result
