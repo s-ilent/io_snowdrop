@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.35.0 (experimental)
+# Snowdrop Blender Tools — v0.36.0 (experimental)
 
 Modern MMB22–24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
 
@@ -107,3 +107,5 @@ ANIM-01 envelope reader and hierarchy-safe binding are available as `io_snowdrop
 ACL version-5 integer-frame reference decompression is available in `io_snowdrop.acl5`. Use `open_clip(parse(data))`, `sample(frame)` and `bound_locals(...)` for hierarchy-compatible source matrices. Observed variable-format ACL tracks only; Blender Actions, subframe playback, root-motion policy and native cross-check remain pending. See [ACL research](research/anim02_acl5.md).
 
 ANIM-03: import the MMB character using **Source pose (experimental)**, select its armature, then File > Import > Snowdrop Animation (.anim). Reimport earlier source-pose rigs to add explicit control metadata. Actions use source sample times mapped to current scene FPS, hemisphere-continuous quaternion curves and embedded defaults for missing controls. Root translation/rotation is retained, not extracted. Native Blender evaluation remains unverified; see [Action research and gate](research/anim03_actions.md).
+
+DOC-01/MORPH-03: `io_snowdrop.bv2.decode` reconstructs bounded BV2 documents with shared object references, typed raw records and a table view. `graph_bindings.blend_bindings` extracts native model/mesh shape lists and incoming pin connections without executing graphs. 546 real documents pass; 48 Rayman binding nodes contain 690 shape inputs. Driver compounds and runtime semantics remain unresolved. See [BV2 and morph binding research](research/doc01_morph03_bv2.md).

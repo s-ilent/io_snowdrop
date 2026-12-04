@@ -66,13 +66,13 @@ Original first-failure inventory:
 | RIG-04 | PARTIAL | Distinct per-bind deform chains implemented; conflicting mesh binds and dynamic parent motion pass synthetic reference tests. | Run real Teensie Ride through native Blender gate. Conflicts within one mesh remain unsupported. |
 | MORPH-01 | PARTIAL | Inline semantic 9 half4 xyz; 42 names recovered; corrective brow outlier 0.91857 confirmed source value. No corrective drivers or alternate encoding. | Resolve scaling/space/channel meanings and corrective association, no clamping; decode observed variants. |
 | MORPH-02 | BLOCKED | Texture-backed blendshape DDS (parts 324/450); engine vertex_morph.h (0); specialized shader payloads | Decode vertex indexing, deltas, packing and relationship to inline data; import appropriate keys. |
-| MORPH-03 | OPEN/BLOCKED | BV2 driver graphs, corrective controls and facial resource links | Decode available graph structure first; obtain missing relevant payloads if necessary; native mappings rather than invented drivers. |
+| MORPH-03 | PARTIAL | Native Rayman graph binding nodes decoded: 48 nodes, 690 incoming shape pins, 18/18 ordered MMB name comparisons match. | Trace nested group output pins and shared states, obtain driver compounds in part 14, implement actual driver math; see research/doc01_morph03_bv2.md. |
 
 ## P0: Native materials and relationships
 
 | ID | Status | Gap | Completion criteria |
 |---|---|---|---|
-| DOC-01 | OPEN | BV2 binary documents (FF 42 56 32): mgraphobject, manimsys, manimsubsys, mlayer. Current repository has no decoder. Older BVM research is separate. | Typed document reader, tables, references, graph structure, verified bounds and consumption. |
+| DOC-01 | PARTIAL (structural reader implemented) | BV2 marker 0x10, string dictionary, packed word stream, 16 record tags, tables and object references decoded. 546/546 sampled documents fully consumed. | Confirm all scalar/compound semantics, broaden graph/layer corpus, implement native consumers; see research/doc01_morph03_bv2.md. |
 | DOC-02 | OPEN | Juice documents (27,704 complete); include/reference structure unimplemented | Parse syntax and resource references without executing scripts. |
 | MAT-01 | OPEN/BLOCKED | Native mesh/material/shader/texture associations absent; hardcoded Rayman defaults. .mmaterial, .mmatdb, .mpinoverrides, .mpresetcolor, .skin, .costume, .costumebundle | Recover mappings from available documents; inspect missing resources as needed; support other characters and costumes. |
 | MAT-02 | BLOCKED | Editable .mshadergraph and compiled .mshader/.mmdshader/.mshaders, shader family graphs, parameter/pin layouts not supported; graph samples in part 14 | Resolve material inputs, texture roles, channel swizzles and constants using actual shader evidence; do not guess packed channels. |

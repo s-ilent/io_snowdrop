@@ -1,0 +1,106 @@
+"""Bounded BV2 document reader; preserves the original tagged word records.
+
+Observed marker 0x10 only. Unidentified fixed-width record types and reserved
+references remain explicit, rather than being guessed or executed.
+"""
+from dataclasses import dataclass
+import struct
+from .mmb24 import require, FormatError
+
+WIDTHS = {8:1,12:1,16:2,24:1,32:1,40:4,48:4,56:3,64:3,72:2,
+          80:2,88:4,92:4,96:4,104:4}
+
+
+@dataclass(frozen=True)
+class StringEntry:
+    text: str
+    flag: int
+
+
+@dataclass(frozen=True)
+class Special:
+    index: int
+
+
+@dataclass(frozen=True)
+class Record:
+    tag: int
+    words: tuple
+
+
+@dataclass(frozen=True)
+class Table:
+    array: tuple
+    pairs: tuple
+
+    def get(self, key, default=None):
+        values=[v for k,v in self.pairs if k==key]
+        require(len(values)<=1,'duplicate BV2 map key')
+        return values[0] if values else default
+
+
+@dataclass(frozen=True)
+class Document:
+    strings: tuple
+    records: tuple
+    objects: tuple
+    root_word: int
+    flagged_count: int
+    word_count: int
+
+    @property
+    def root(self):
+        return self.objects[self.root_word>>2]
+
+
+def signed32(word):
+    return word if word<0x80000000 else word-0x100000000
+
+
+def decode(data, *, max_items=4_000_000):
+    data=memoryview(data);pos=0
+    def take(n):
+        nonlocal pos
+        require(0<=n<=len(data)-pos,f'truncated BV2 at 0x{pos:x}')
+        value=data[pos:pos+n];pos+=n;return value
+    def word():
+        first=take(1)[0];mode=first&3
+        if mode==3:
+            require(first==3,'unsupported BV2 literal marker')
+            return int.from_bytes(take(4),'little')
+        return (first|(int.from_bytes(take((0,1,3)[mode]),'little')<<8))>>2
+    require(bytes(take(5))==b'\xffBV2\x10','unsupported BV2 header')
+    ns,nr,flagged,nw,root=(word() for _ in range(5))
+    require(ns+nr+nw<=max_items and ns+nr+nw<=len(data)-pos,'BV2 count exceeds budget')
+    lengths=[word() for _ in range(ns)];strings=[]
+    for length in lengths:
+        raw=bytes(take((length>>1)+1))
+        require(raw[-1]==0 and b'\0' not in raw[:-1],'invalid BV2 string terminator')
+        try:text=raw[:-1].decode('utf-8')
+        except UnicodeDecodeError as exc:raise FormatError('invalid BV2 UTF-8') from exc
+        strings.append(StringEntry(text,length&1))
+    words=tuple(word() for _ in range(nw));tags=tuple(take(nr))
+    require(pos==len(data),'trailing BV2 bytes')
+    require(flagged==sum(bool(t&4) for t in tags),'BV2 flagged record count mismatch')
+    objects=[Special(i) for i in range(3)];records=[];at=0
+    def atom(v):
+        tag=v&3
+        if tag==0:return signed32(v)//4
+        if tag==1:return struct.unpack('<f',struct.pack('<I',v&~3))[0]
+        if tag==2:
+            i=v>>3;require(i<len(strings),'BV2 string index out of range');return strings[i].text
+        i=v>>2;require(i<len(objects),'BV2 forward or invalid record reference');return objects[i]
+    for t in tags:
+        if t==0:
+            require(at+2<=nw,'truncated BV2 table counts');a,b=words[at:at+2];size=2+a+2*b
+        else:
+            require(t in WIDTHS,f'unsupported BV2 record tag 0x{t:02x}');size=WIDTHS[t]
+        require(size<=nw-at,'truncated BV2 record words')
+        row=words[at:at+size];at+=size;record=Record(t,row);records.append(record)
+        if t==0:
+            arr=tuple(atom(v) for v in row[2:2+a]);keys=row[2+a:2+a+b];values=row[2+a+b:]
+            objects.append(Table(arr,tuple((atom(k),atom(v)) for k,v in zip(keys,values))))
+        else:objects.append(record)
+    require(at==nw,'unconsumed BV2 record words')
+    require(root&3==3 and 3<=root>>2<len(objects),'invalid BV2 root reference')
+    return Document(tuple(strings),tuple(records),tuple(objects),root,flagged,nw)
