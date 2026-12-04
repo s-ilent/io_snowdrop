@@ -48,6 +48,7 @@ def import_action(context,rig,path, *, start=1.,activate=True):
     # Complete all decoding and binding before creating anything in the scene.
     action=bpy.data.actions.new(path.stem)
     old_action=ad.action if ad else None;old_slot=ad.action_slot if ad else None
+    source_text=None
     try:
         slot=action.slots.new(id_type='OBJECT',name=rig.name)
         layer=action.layers.new('Snowdrop samples')
@@ -71,6 +72,9 @@ def import_action(context,rig,path, *, start=1.,activate=True):
         action['source_missing_controls']=len(plan.binding.missing_target)
         action['source_root_motion']='Retained in source root channels; not extracted'
         action['source_interpolation']='Linear baked channel curves; native ACL subframe parity unverified'
+        from .blender_animation_source import import_animation_source
+        source_text=import_animation_source(path,raw=raw)
+        action['snowdrop_source_animation_text']=source_text.name
         if activate:
             ad=rig.animation_data_create();ad.action=action;ad.action_slot=slot
             context.view_layer.update()
@@ -80,6 +84,7 @@ def import_action(context,rig,path, *, start=1.,activate=True):
             rig.animation_data.action=old_action
             if old_action is not None and old_slot is not None:rig.animation_data.action_slot=old_slot
         bpy.data.actions.remove(action,do_unlink=True)
+        if source_text is not None:bpy.data.texts.remove(source_text)
         raise
 
 

@@ -271,18 +271,22 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
         self.report({'WARNING'},f'Experimental {self.rig_mode} rig and morphs; {len(warnings)} material warnings');return {'FINISHED'}
 
 from .blender_action import IMPORT_SCENE_OT_snowdrop_action
+from .blender_animation_source import IMPORT_SCENE_OT_snowdrop_animation_source
 
 
 def menu(self,context):
     self.layout.operator(IMPORT_SCENE_OT_snowdrop.bl_idname,text='Snowdrop Character (.mmb)')
     self.layout.operator(IMPORT_SCENE_OT_snowdrop_action.bl_idname,text='Snowdrop Animation (.anim)')
+    self.layout.operator(IMPORT_SCENE_OT_snowdrop_animation_source.bl_idname,text='Snowdrop Animation Source (.anim)')
 
 def register():
     bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop)
     bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop_action)
+    bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop_animation_source)
     bpy.types.TOPBAR_MT_file_import.append(menu)
 
 def unregister():
     bpy.types.TOPBAR_MT_file_import.remove(menu)
+    bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop_animation_source)
     bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop_action)
     bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop)

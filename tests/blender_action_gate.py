@@ -20,6 +20,9 @@ bpy.context.scene.render.fps=24;bpy.context.scene.render.fps_base=1
 col,rig,_=import_models(bpy.context,paths,rig_mode='affine')
 clip=parse(clip_path.read_bytes());acl=open_clip(clip)
 action=import_action(bpy.context,rig,clip_path)
+import json,base64
+source=json.loads(bpy.data.texts[action['snowdrop_source_animation_text']].as_string())
+assert source['status']=='acl_decoded' and base64.b64decode(source['raw_base64'])==clip_path.read_bytes()
 sources={}
 for p in paths:
     bones,_,meshes=decode(p.read_bytes())

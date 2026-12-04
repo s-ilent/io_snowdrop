@@ -139,3 +139,7 @@ First usable character release requires all observed character mesh variants in 
 
 - Selected model source snapshot and Blender adapter implemented; no all-LOD geometry ingestion, no new LOD selector or runtime policy. Preserve original header references without copying unselected geometry. Next source archive target: ANIM, then recursive graph dependencies. Full current parser and native regression pending.
 - MORPH-02: parts 71 and 318 recovered. All 4 specialized Rayman morph shaders extracted as readable source. UV1 indexes a texel column, morph ordinal is row, alpha gates signed RGB displacement with X reflection. Parts 324/450 still required for actual texture data. See research/texture_morph_shader_evidence.md.
+
+## v0.44 candidate: animation source persistence
+
+- Exact ANIM bytes, typed envelope and supported ACL track/segment records archived independently of rig binding. Unsupported codecs retained raw with explicit diagnostic. Added source-only Blender import and Action source link; no changes to Action sampling or LOD policy. Next: recursive native graph dependency resolution. Native gate and full current regression pending.
