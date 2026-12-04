@@ -140,7 +140,7 @@ class Catalog:
         terms=words(text)
         conditions=[];params=[]
         if extension:conditions.append('ext=?');params.append(extension)
-        if named_only:conditions.append("instr(folded,'/maps/')=0")
+        if named_only:conditions.append("instr('/'||folded,'/maps/')=0")
         for term in terms:
             conditions.append('instr(folded,?)>0');params.append(term)
         where=' WHERE '+' AND '.join(conditions) if conditions else ''
