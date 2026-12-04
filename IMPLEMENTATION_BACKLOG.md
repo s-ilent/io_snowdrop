@@ -19,14 +19,14 @@ Status: DONE = implemented and evidenced within stated scope; OPEN = actionable;
 | MMB-03 | DONE | Correct non-GPU physical LOD count and packed map field widths | All nine Teensie 03 sections decode all physical LODs and construct bind frames. 182 MMB24 headers verified; see research/mmb03_lod_header.md. |
 | MMB-04 | DONE | MMB22 skeleton framing | Spikyhand body decodes all four physical LODs and constructs bind frames; see research/mmb04_version22.md. |
 | MMB-05 | DONE | MMB23 pre-auxiliary skeleton framing | Squirrel decodes all three mesh sections at all four physical LODs, including six-influence weights, rigid eyes, and bind frames; see research/mmb05_version23.md. |
-| MMB-06 | PARTIAL | Six format IDs only (7,11,14,15,19,61); hardcoded semantics. No static/unskinned path, 32-bit indices, alternative primitive modes, zero UV channels, other weight encodings. Some are hypothetical until observed. | Inventory actual variants; decode observed formats and improve errors with file, mesh, LOD, offset, format and semantic. |
+| MMB-06 | DONE (observed corpus) | Inventory and enforce all 28 observed descriptor layouts across 186 meshes; previously unchecked GPU output declarations now validated. | All observed source attribute schemas accepted; detailed descriptor diagnostics. No actual unskinned, 32-bit-index, zero-UV or other vertex format samples. Further semantic interpretation remains MMB-10/12. See research/mmb06_vertex_schema.md. |
 | MMB-07 | PARTIAL | MMB-03 recovered packed map: eight nibbles, all map values either valid physical indices or 15 across 182 headers. Logical selection/15 sentinel meaning remains unimplemented; physical index clamped. | Interpret mapping, section availability and thresholds; implement correct selection. |
 | MMB-08 | OPEN | MMBP/RTLO/BNDS/BNDV blocks skipped | Parse framing, payload, meaning; account for all block bytes. |
 | MMB-09 | OPEN | Non-GPU seven-word secondary LOD record/payload range-checked but not decoded | Determine data layout and relation to primary streams. |
-| MMB-10 | OPEN | GPU 16-byte per-vertex secondary span: only UV0 first four bytes checked; remaining twelve ignored. Primary stream-0 descriptors not decoded in GPU path. | Interpret all meaningful fields, stream correspondence and runtime-only layout. |
+| MMB-10 | PARTIAL | GPU 16-byte per-vertex secondary span: only UV0 first four bytes checked; remaining twelve ignored. GPU primary stream 0 declares 24 bytes per vertex but contains only 0 or 8 bytes total; schema now checked by MMB-06, strongly suggesting runtime output. | Interpret all meaningful fields, stream correspondence and runtime-only layout. |
 | MMB-11 | OPEN | Unknown header words, flags, post-palette/GPU extra words, LOD record fields, optional float/word fields, final six floats, bounds, padding, extent/chunk boundary and trailing data | Byte-range ledger with decoded, verified padding, runtime-only or unresolved classifications; expose useful data. |
 | MMB-12 | PARTIAL | Normal W discarded; tangent axes/handedness unresolved, only color0, constrained UV and position encodings | Decode meaningful components and coordinate conventions, including V flip; test all observed channels. |
-| MMB-13 | OPEN | Later failures obscured by first rejection | Corpus 36/36 all actual LODs, with explicit reasons for any remaining unsupported data; never silently skip mesh sections. |
+| MMB-13 | DONE (observed corpus) | All 36 complete models decode every physical LOD, 186 headers and 722 distinct mesh-LOD records. No skipped mesh sections. | Ride bind conflict remains RIG-04; uninterpreted blocks and attributes remain independently tracked. |
 
 Post-MMB-01 corpus: 30/36 decode all LODs; 29/36 also construct bind frames. The previously working 22 models/80 model-LOD combinations are field-for-field unchanged. Six parser failures remain (MMB-02/03/04/05); one independent bind conflict (RIG-04).
 
@@ -37,6 +37,8 @@ Post-MMB-03 corpus: 34/36 decode all LODs; 33/36 construct bind frames. All 128 
 Post-MMB-04 corpus: 35/36 decode all LODs; 34/36 construct bind frames. All 133 previously decoded model-LOD combinations are field-for-field unchanged. MMB23 and RIG-04 remain.
 
 Post-MMB-05 corpus: 36/36 decode all physical LODs; 35/36 construct bind frames (Ride remains RIG-04). All 137 previously decoded model-LOD combinations are field-for-field unchanged. 186 mesh headers verified. This closes observed outright parser failures, not the remaining uninterpreted data or native Blender acceptance.
+
+Post-MMB-06 corpus: 36/36 decode all physical LODs; 35/36 construct bind frames; all 141 model-LOD outputs and previously decoded header fields identical to v0.25. 28 layouts (10 non-GPU, 18 GPU), 722 distinct physical mesh-LODs, 1,259,983 vertices, 1,836,960 triangles. 65 standalone tests. No new format IDs found. MMB-10/12 retain the unresolved data meanings.
 
 Original first-failure inventory:
 - MMB-01: Rabbit 01 msh_eyes_lowPoly; Rat 01 msh_eyes_lowPoly; Skeleton 01 msh_guitare; Skeleton 02 msh_armRight_lowpoly; Teensie King msh_kingDiamond; Princess msh_princessDiamond; Queen msh_queenDiamond1; Ride msh_prisonerClothes.
@@ -110,7 +112,7 @@ Other indexed resource categories have no complete supplied sample and are not s
 
 ## Release gates and execution order
 
-1. MMB-01/02/03/04/05 completed; next MMB-06/13. Record actual attributes and downstream failures.
+1. MMB-01/02/03/04/05/06/13 completed for observed corpus; next MMB-07. Record actual attributes and downstream failures.
 2. Account for ignored MMB fields (07–12), auxiliary transforms (RIG-01/02) and inline morph interpretation (MORPH-01). In parallel decode available BV2/Juice, then native associations.
 3. Material shader resources and texture-backed morphs as available. Validate actual textured import. Do not invent source data.
 4. Animation reader and Actions; other character resource links.

@@ -42,13 +42,25 @@ class Mesh:
 
 FORMATS={7:'4e',11:'4h',14:'4B',15:'4B',19:'2h',61:'4b'}
 
-def attributes(descriptors):
+def attributes(descriptors, label="descriptor", offset=0):
     attrs={}; widths=[0,0]
-    for fmt,semantic,flags in descriptors:
+    for i,(fmt,semantic,flags) in enumerate(descriptors):
         stream=flags>>7; key=semantic,flags&127
-        require(fmt in FORMATS and key not in attrs,'unknown or duplicate descriptor')
+        if fmt not in FORMATS or key in attrs:
+            raise FormatError(f'{label} at 0x{offset+4*i:x}: unknown or duplicate descriptor: format {fmt}, semantic {semantic}, channel {key[1]}, stream {stream}')
         st=struct.Struct('<'+FORMATS[fmt]); attrs[key]=(fmt,stream,widths[stream],st); widths[stream]+=st.size
     return attrs,tuple(widths)
+
+def validate_schema(attrs, required, optional, label, offset):
+    """Validate formats and stream assignment, including unused GPU declarations."""
+    for i,(key,(fmt,stream,_,_)) in enumerate(attrs.items()):
+        expected=required.get(key,optional.get(key))
+        if expected!=(fmt,stream):
+            raise FormatError(f'{label} at 0x{offset+4*i:x}: unsupported descriptor: format {fmt}, semantic {key[0]}, channel {key[1]}, stream {stream}; expected {expected}')
+    for key in required:
+        if key not in attrs:
+            raise FormatError(f'{label} at 0x{offset:x}: missing descriptor: semantic {key[0]}, channel {key[1]}')
+
 
 def headers(data):
     r=Reader(data); magic=bytes(r.take(4)); require(magic in (b'MMB\x16',b'MMB\x17',b'MMB\x18'),'expected MMB22, MMB23 or MMB24'); version=magic[3]
@@ -63,7 +75,8 @@ def headers(data):
     hs=[]; spans=[]; count=r.one('I'); require(0<count<=4096,'invalid mesh count')
     for _ in range(count):
         name=r.name(); bounds=r.read('12f'); flag=r.one('B'); require(flag in (0,4),'unsupported mesh flag')
-        desc=tuple(r.read('HBB') for _ in range(r.one('H'))); desc2=tuple(r.read('HBB') for _ in range(r.one('H')))
+        ndesc=r.one('H'); desc_offset=r.pos; desc=tuple(r.read('HBB') for _ in range(ndesc))
+        ndesc2=r.one('H'); source_offset=r.pos; desc2=tuple(r.read('HBB') for _ in range(ndesc2))
         palette=tuple((r.read('16f'),r.one('H')) for _ in range(r.one('H')))
         require(all(i<n and all(map(math.isfinite,m)) for m,i in palette),'invalid palette')
         word=r.one('I'); gpu=bool(desc2)
@@ -85,25 +98,34 @@ def headers(data):
         totals=r.read('4I'); require(totals[:3]==tuple(sum(p[i] for p,q in lods) for i in (0,1,7)),'LOD totals disagree')
         require(totals[3]<=128,'invalid morph count'); names=tuple(r.name() for _ in range(totals[3])); tail=r.read('6f')
         require(len(set(names))==len(names) and all(map(math.isfinite,bounds+af+scales+tail)) and min(scales)>0,'invalid mesh metadata')
-        attrs,widths=attributes(desc); source,sw=attributes(desc2) if gpu else (attrs,widths)
+        label=f'mesh {name!r}'
+        attrs,widths=attributes(desc,label+' primary',desc_offset)
+        source,sw=attributes(desc2,label+' deformation',source_offset) if gpu else (attrs,widths)
         require(widths==strides,'primary descriptor stride mismatch')
         if gpu:
-            require(sw[1]==0 and set(source).issuperset({(0,0),(3,0),(4,0),(5,0)}),'unsupported GPU layout')
-            require({c for sem,c in source if sem==9}==set(range(len(names))),'morph names/attributes disagree')
-        else: require(not names,'unexpected inline morph table')
-        required={(0,0):11,(2,0):14,(3,0):15,(4,0):61,(5,0):61}
-        rigid_skin=(2,0) not in source
-        if rigid_skin:
+            require({c for sem,c in source if sem==9}==set(range(len(names))),label+': morph names/attributes disagree')
+        else: require(not names,label+': unexpected inline morph table')
+        # Observed primary/deformation layouts: position and skin in stream 0;
+        # normals/tangents in stream 1 for non-GPU, stream 0 for GPU source.
+        shading_stream=0 if gpu else 1
+        required={(0,0):(11,0),(2,0):(14,0),(3,0):(15,0),
+                  (4,0):(61,shading_stream),(5,0):(61,shading_stream)}
+        if (2,0) not in source:
             del required[(2,0)]
             require((2,1) not in source and (3,1) not in source,
-                    'unsupported rigid skin descriptors')
-        optional={(2,1):14,(3,1):15}
-        optional.update({(9,i):7 for i in range(len(names))})
-        if not gpu: optional.update({(7,i):19 for i in range(len(scales))}); optional[(8,0)]=14
-        require(all(key in source and source[key][0]==fmt for key,fmt in required.items()) and all(key in required or optional.get(key)==a[0] for key,a in source.items()),'unsupported source semantics')
-        require(((2,1) in source)==((3,1) in source),'unpaired weights')
-        require(all((7,i) in attrs and attrs[7,i][0]==19 for i in range(len(scales))),'missing UV descriptor')
-        if gpu: require(all(attrs[7,i][1]==1 for i in range(len(scales))) and ((8,0) not in attrs or attrs[8,0][:2]==(14,1)),'unsupported GPU primary attributes')
+                    label+': unsupported rigid skin descriptors')
+        optional={(2,1):(14,0),(3,1):(15,0)}
+        optional.update({(9,i):(7,0) for i in range(len(names))})
+        uv_required={(7,i):(19,1) for i in range(len(scales))}
+        if not gpu:
+            required.update(uv_required); optional[(8,0)]=(14,1)
+        validate_schema(source,required,optional,label+(' deformation' if gpu else ' primary'),source_offset if gpu else desc_offset)
+        require(((2,1) in source)==((3,1) in source),label+': unpaired weights')
+        if gpu:
+            # Primary stream 0 is a runtime output declaration, not stored vertices.
+            primary={(0,0):(11,0),(1,0):(11,0),(4,0):(61,0),(5,0):(61,0)}
+            primary.update(uv_required)
+            validate_schema(attrs,primary,{(8,0):(14,1)},label+' GPU primary',desc_offset)
         for p,q in lods:
             nv,ni,_,s0,s1,si,start,size,_=p; require(0<nv<=65536 and ni>0 and ni%3==0,'invalid counts')
             r.span(start,size); spans.append((start,start+size))
@@ -118,7 +140,14 @@ def headers(data):
     end=r.pos; spans.sort(); require(all(a>=end and (i==0 or a>=spans[i-1][1]) for i,(a,b) in enumerate(spans)),'overlapping geometry ranges')
     return bones,auxiliary,hs
 
-def decode(data,lod=0):
+def decode(data,lod=0, *, source_name=None):
+    try:
+        return _decode(data,lod)
+    except FormatError as exc:
+        if source_name is None: raise
+        raise FormatError(f'{source_name}: physical LOD {lod}: {exc}') from exc
+
+def _decode(data,lod):
     bones,aux,hs=headers(data); require(0<=lod<max(len(h['lods']) for h in hs),'LOD unavailable'); out=[]
     for h in hs:
         # Some models have fewer physical LODs in one section. Clamp only to a valid physical record.
@@ -134,7 +163,8 @@ def decode(data,lod=0):
             norms.append(tuple(max(-1,v/127) for v in get((4,0),i,True)[:3])); tang.append(tuple(max(-1,v/127) for v in get((5,0),i,True)))
             for c,scale in enumerate(h['scales']):
                 raw=get((7,c),i); uv[c].append(tuple(v/scale for v in raw))
-                if gpu and c==0: require(raw==struct.unpack_from('<2h',data,q[1]+16*i),'GPU UV correspondence mismatch')
+                if gpu and c==0 and raw!=struct.unpack_from('<2h',data,q[1]+16*i):
+                    raise FormatError(f'{h["name"]}: LOD {j} vertex {i} at 0x{q[1]+16*i:x}: GPU UV correspondence mismatch')
             if (8,0) in attrs: colors.append(tuple(v/255 for v in get((8,0),i)))
             ids=get((3,0),i,True)
             if (2,0) not in source:
@@ -145,7 +175,8 @@ def decode(data,lod=0):
             else:
                 ws=get((2,0),i,True)
                 if (2,1) in source: ws+=get((2,1),i,True); ids+=get((3,1),i,True)
-            require(sum(ws)==255 and all(k<len(palette) for v,k in zip(ws,ids) if v),'invalid skin weights')
+            if sum(ws)!=255 or not all(k<len(palette) for v,k in zip(ws,ids) if v):
+                raise FormatError(f'{h["name"]}: LOD {j} vertex {i}: invalid skin weights: {ws}, indices {ids}, palette {len(palette)}')
             merged={}
             for v,k in zip(ws,ids):
                 if v: b=palette[k][1]; merged[b]=merged.get(b,0)+v

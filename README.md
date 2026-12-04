@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.25.0 (experimental)
+# Snowdrop Blender Tools — v0.26.0 (experimental)
 
 Modern MMB22–24 character importer, targeting Rayman Legend Untold. No game files are distributed. Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive-format references. This modern importer is independently implemented; the earlier legacy importer and research remain in the separate development bundle.
 
@@ -50,7 +50,7 @@ Use `--inventory-only` to inspect the plans without archive data. Omit `--png` t
 
 `blender -b --factory-startup --python-exit-code 1 --python tests/blender_character.py -- body.mmb hair.mmb [texture_dir]`
 
-For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 59 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
+For Rayman 01 realtime body and hair LOD0, this checks 10 unique sections (12 source sections), 250 bones, 42 shape keys, and evaluated rest/morph/skin coordinates. Local standalone tests: 65 passed. See [assembly notes](research/assembly.md) for actual data checks and the preserved corrective morph outlier.
 
 For the detailed offline acceptance procedure, fixture hashes, numerical tolerances, and reporting requirements, see [Local Rayman acceptance](research/local_validation.md). The expanded character gate accepts `--report` and `--save-blend` after its positional arguments. No automated CI is used.
 
@@ -87,3 +87,5 @@ MMB-03 corrects the non-GPU LOD count/map field widths. All 34 complete MMB24 mo
 MMB-04 supports the observed MMB22 skeleton layout: parent indices without per-bone auxiliary indices or an auxiliary transform table. The shared weighted mesh decoder remains unchanged. Spikyhand body passes all four LODs. See [validation](research/mmb04_version22.md).
 
 MMB-05 supports the observed MMB23 skeleton framing shared with MMB22. Squirrel's three mesh sections decode at all four physical LODs, including six-influence weights. All 36 complete corpus models now decode; secondary payloads and other documented format gaps remain open. See [validation](research/mmb05_version23.md).
+
+MMB-06 inventories and checks all observed vertex descriptor schemas, including GPU primary output declarations. All 36 corpus models and 141 model-LOD results remain unchanged. See [vertex schema audit](research/mmb06_vertex_schema.md). Unknown formats or unexpected semantic/channel/stream declarations are rejected with descriptor offsets rather than silently ignored. Uninterpreted secondary payloads remain on the backlog.

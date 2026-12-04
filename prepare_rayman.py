@@ -53,7 +53,7 @@ def prepare(toc, archives, out):
             row={'source':key}
             if name.endswith('.mmb'):
                 data=extract_entry(e,archives,zstd)
-                decoded.append((Path(name),*decode(data)))
+                decoded.append((Path(name),*decode(data,source_name=key)))
             else:
                 p=plan(e,records,allow_bc1=True)
                 data=png(extract(e,p,archives,zstd));name=Path(name).with_suffix('.png').name

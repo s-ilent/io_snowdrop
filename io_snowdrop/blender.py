@@ -50,7 +50,7 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
 
 
 def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False):
-    decoded=[(Path(p),*decode(Path(p).read_bytes(),lod)) for p in paths]
+    decoded=[(Path(p),*decode(Path(p).read_bytes(),lod,source_name=str(p))) for p in paths]
     bones=shared_skeleton(decoded)
     all_meshes=[m for _,_,_,meshes in decoded for m in meshes]
     frames,exact,default,binds=rest_frames(bones,all_meshes); names=names_for(bones)
