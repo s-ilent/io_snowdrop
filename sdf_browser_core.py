@@ -1,0 +1,268 @@
+"""Headless backend for the SDF extractor. No Qt or Blender dependency."""
+from collections import deque
+from pathlib import Path, PurePosixPath
+import hashlib
+import json
+import re
+import sqlite3
+import uuid
+
+from snowdrop_archive import Chunk, Entry, read_table, entries, archive_name
+from snowdrop_extract import ExtractError, Zstd, get_part, extract_entry, safe_output
+import snowdrop_dds as textures
+from stf_mips import extract_full
+from io_snowdrop.bv2 import decode
+from io_snowdrop.dependencies import candidates, GRAPH_EXTENSIONS
+from io_snowdrop.juice import capture as juice_capture
+
+ANIM_EXTS = {'.anim','.serveranim','.manimsys','.manimsubsys','.manimsyssetuponly',
+             '.animationmappinglist','.animconstantmappinglist','.manimevent','.manimeventtrack'}
+RELATED_EXTS = GRAPH_EXTENSIONS | ANIM_EXTS | {'.mmb','.bvm','.dds','.mshader','.mmdshader','.juice','.mphys','.fruit','.material'}
+MAX_PLAN = 5000
+MAX_GRAPH_BYTES = 64*1024*1024
+
+
+class Cancelled(Exception):
+    pass
+
+
+def check_cancel(cancel):
+    if cancel():
+        raise Cancelled('Cancelled')
+
+
+def suffix(path):
+    return PurePosixPath(path).suffix.lower()
+
+
+def chunk_data(c):
+    return [c.raw_size,c.stored_size,c.offset,c.part,c.flags,c.codec,c.checksum_candidate,c.pages]
+
+
+def pack_entry(e):
+    return json.dumps([e.type_id,e.metadata_flags,e.metadata_value,[chunk_data(c) for c in e.chunks],e.extra_pairs],separators=(',',':'))
+
+
+def unpack_entry(path, payload):
+    t,f,v,chunks,pairs=json.loads(payload)
+    return Entry(path,t,f,v,tuple(Chunk(*c[:7],tuple(c[7])) for c in chunks),tuple(pairs))
+
+
+class Decoder:
+    """Prefer a pip-installable decoder on Windows; keep existing libzstd fallback."""
+    def __init__(self):
+        self.impl=None
+
+    def decode(self, data, size):
+        if not 0 <= size <= 512*1024**2:
+            raise ExtractError('chunk exceeds safety limit')
+        if self.impl is None:
+            try:
+                import zstandard
+                self.impl=zstandard.ZstdDecompressor()
+            except ImportError:
+                self.impl=Zstd()
+        if isinstance(self.impl,Zstd):
+            return self.impl.decode(data,size)
+        import zstandard
+        try:
+            params=zstandard.get_frame_parameters(data)
+            if params.content_size not in (zstandard.CONTENTSIZE_UNKNOWN,size):
+                raise ExtractError('Zstandard frame size mismatch')
+            out=self.impl.decompress(data,max_output_size=size,allow_extra_data=False)
+        except zstandard.ZstdError as exc:
+            raise ExtractError(str(exc)) from exc
+        if len(out)!=size:
+            raise ExtractError('Zstandard decoded size mismatch')
+        return out
+
+
+class Catalog:
+    """One indexed TOC; sqlite avoids retaining a million Python Entry objects."""
+    def __init__(self, toc, root=None, *, progress=lambda *a:None, cancel=lambda:False):
+        self.toc=Path(toc).resolve()
+        self.root=Path(root or self.toc.parent).resolve()
+        self.db=sqlite3.connect(':memory:',check_same_thread=False)
+        self.parts={};self.decoder=Decoder()
+        self.header_error=None
+        try:
+            self.header,table=read_table(self.toc)
+            try:self.headers=textures.header_records(self.toc,self.header)
+            except (ValueError,OSError) as exc:self.headers=[];self.header_error=str(exc)
+            self.db.execute('CREATE TABLE files(path TEXT PRIMARY KEY, folded TEXT, ext TEXT, payload TEXT)')
+            batch=[];self.count=0
+            for e in entries(table):
+                batch.append((e.path,e.path.casefold(),suffix(e.path),pack_entry(e)));self.count+=1
+                if len(batch)==5000:
+                    check_cancel(cancel);self.db.executemany('INSERT INTO files VALUES(?,?,?,?)',batch);batch.clear()
+                    progress(f'Indexing {self.count:,} resources',0,0)
+            self.db.executemany('INSERT INTO files VALUES(?,?,?,?)',batch)
+            self.db.execute('CREATE INDEX folded_idx ON files(folded)')
+            self.db.execute('CREATE INDEX ext_idx ON files(ext)')
+            self.db.commit();check_cancel(cancel)
+        except BaseException:
+            self.db.close();raise
+
+    def close(self):
+        self.db.close()
+
+    def resolve(self, key):
+        row=self.db.execute('SELECT path,payload FROM files WHERE path=?',(key,)).fetchone()
+        if row:return unpack_entry(*row),'exact'
+        rows=self.db.execute('SELECT path,payload FROM files WHERE folded=? LIMIT 2',(key.casefold(),)).fetchall()
+        if len(rows)==1:return unpack_entry(*rows[0]),'casefold'
+        return None,'ambiguous' if rows else 'not indexed'
+
+    def search(self, text='', extension='.mmb', limit=1000):
+        text=text.strip().casefold()
+        rows=self.db.execute('SELECT path,payload FROM files WHERE (?="" OR ext=?) AND instr(folded,?)>0 ORDER BY path LIMIT ?',
+                             (extension,extension,text,limit+1)).fetchall()
+        return [unpack_entry(*r) for r in rows[:limit]],len(rows)>limit
+
+    def related(self, e, animations=False):
+        parts=PurePosixPath(e.path).parts
+        character=next((p for p in reversed(parts[:-1]) if p.lower().startswith('chr_')),None)
+        if character:
+            prefix='/'.join(parts[:parts.index(character)+1])+'/'
+        else:
+            parent=PurePosixPath(e.path).parent
+            if parent.name.lower() in ('rig','models','meshes'):parent=parent.parent
+            prefix=str(parent)+'/'
+        token=(character or re.split(r'_rig(?:_|$)',PurePosixPath(e.path).stem,1,flags=re.I)[0]).casefold()
+        # Exact folder plus named graph/animation candidates elsewhere; never global basename matching.
+        exts=sorted(RELATED_EXTS if animations else RELATED_EXTS-ANIM_EXTS)
+        marks=','.join('?' for _ in exts)
+        sql=f'SELECT path FROM files WHERE ext IN ({marks}) AND (substr(folded,1,?)=? OR (length(?)>=5 AND instr(folded,?)>0)) ORDER BY path LIMIT ?'
+        rows=self.db.execute(sql,(*exts,len(prefix),prefix.casefold(),token,token,MAX_PLAN+1)).fetchall()
+        return [r[0] for r in rows[:MAX_PLAN]],len(rows)>MAX_PLAN
+
+    def part(self, part):
+        if part not in self.parts:
+            try:
+                p=get_part(self.root,part)
+                self.parts[part]=(p,p.stat().st_size,None)
+            except (ValueError,OSError) as exc:self.parts[part]=(None,0,str(exc))
+        return self.parts[part]
+
+    def requirements(self,e,mode,bc1):
+        if suffix(e.path)!='.dds':return e.chunks,None
+        if self.header_error:raise ExtractError(self.header_error)
+        p=textures.plan(e,self.headers,allow_bc1=bc1)
+        chunks=e.chunks[:-1] if mode=='full' else (e.chunks[p.chunk_index],)
+        return chunks,p
+
+    def inspect(self,e,mode='top',bc1=True):
+        row={'path':e.path,'status':'ready','parts':[],'missing_parts':[],'raw_bytes':sum(c.raw_size for c in e.chunks)}
+        try:chunks,p=self.requirements(e,mode,bc1)
+        except (ValueError,OSError) as exc:
+            row.update(status='unsupported',diagnostic=str(exc));return row
+        row['parts']=sorted({c.part for c in chunks})
+        if p:
+            row.update(width=p.width,height=p.height,dxgi=p.dxgi,provisional_format=p.provisional)
+        issues=[]
+        for c in chunks:
+            path,size,error=self.part(c.part)
+            if path is None or c.offset+c.stored_size>size:
+                row['missing_parts'].append(c.part)
+                if error:issues.append(error)
+                else:issues.append(f'{path.name}: chunk outside file')
+            if c.codec not in (None,19):issues.append(f'unsupported codec {c.codec}')
+        row['missing_parts']=sorted(set(row['missing_parts']))
+        if issues:
+            row.update(status='missing parts' if row['missing_parts'] else 'unsupported',diagnostic='; '.join(sorted(set(issues))))
+        return row
+
+    def read(self,e,mode='top',bc1=True):
+        if suffix(e.path)!='.dds':return extract_entry(e,self.root,self.decoder)
+        _,p=self.requirements(e,mode,bc1)
+        raw=extract_full(e,p,self.root,self.decoder) if mode=='full' else textures.extract(e,p,self.root,self.decoder)
+        return textures.png(raw) if mode=='png' else raw
+
+    def plan(self, selected, *, related=True, animations=False, mode='top', bc1=True,
+             progress=lambda *a:None, cancel=lambda:False):
+        self.parts.clear()
+        rows={};queue=deque();seen=set();diagnostics=[];used=0
+        def add(key,reason,depth=0):
+            if not animations and suffix(key) in ANIM_EXTS and reason!='selected':return
+            e,match=self.resolve(key);path=e.path if e else key
+            if path in rows:
+                if reason not in rows[path]['reasons']:rows[path]['reasons'].append(reason)
+                if key!=path and key not in rows[path]['requested']:rows[path]['requested'].append(key)
+                return
+            if len(rows)>=MAX_PLAN:
+                if 'Plan resource limit reached' not in diagnostics:diagnostics.append('Plan resource limit reached')
+                return
+            row=self.inspect(e,mode,bc1) if e else {'path':path,'status':match,'parts':[],'missing_parts':[],'raw_bytes':0}
+            row.update(reasons=[reason],requested=[key],match=match);rows[path]=row
+            if e and related and suffix(path) in GRAPH_EXTENSIONS|{'.juice'} and row['status']=='ready':
+                queue.append((e,depth))
+        for key in selected:
+            check_cancel(cancel);add(key,'selected')
+            e,_=self.resolve(key)
+            if related and e and suffix(key) in ('.mmb','.bvm'):
+                paths,truncated=self.related(e,animations)
+                if truncated:diagnostics.append('Related-name candidates truncated for '+key)
+                for path in paths:
+                    check_cancel(cancel);add(path,'folder/name candidate')
+        while queue:
+            check_cancel(cancel);e,depth=queue.popleft()
+            if e.path in seen:continue
+            seen.add(e.path)
+            size=sum(c.raw_size for c in e.chunks)
+            if depth>16 or len(seen)>512 or size>MAX_GRAPH_BYTES-used:
+                diagnostics.append('Graph discovery budget: '+e.path);continue
+            progress('Inspecting '+PurePosixPath(e.path).name,len(rows),0)
+            try:
+                raw=self.read(e);used+=len(raw)
+                if suffix(e.path)=='.juice':
+                    doc=juice_capture(raw)
+                    if doc['status']!='decoded':raise ExtractError(doc.get('diagnostic','unsupported Juice'))
+                    refs=[r['path'] for r in doc['references']]
+                else:refs=[r['path'] for r in candidates(decode(raw))]
+            except (ValueError,OSError) as exc:
+                diagnostics.append(e.path+': '+str(exc));continue
+            for ref in refs:
+                check_cancel(cancel)
+                add(ref,'reference candidate in '+e.path,depth+1)
+                if suffix(ref)=='.mshader':
+                    add(str(PurePosixPath(ref).with_suffix('.mshadergraph')),'shadergraph sidecar of '+ref,depth+1)
+        return {'selected':list(selected),'rows':list(rows.values()),'diagnostics':diagnostics,
+                'texture_mode':mode,'allow_bc1':bc1,'include_related':related,'include_animations':animations}
+
+    def extract(self, plan, chosen, output, *, progress=lambda *a:None, cancel=lambda:False):
+        output=Path(output).resolve();output.mkdir(parents=True,exist_ok=True)
+        chosen=set(chosen);rows=[];done=0;stopped=False
+        self.parts.clear()
+        for planned in plan['rows']:
+            row=dict(planned);rows.append(row)
+            if row['path'] not in chosen:
+                row['result']='not selected';continue
+            if cancel():
+                stopped=True;row['result']='cancelled';continue
+            done+=1;progress('Extracting '+PurePosixPath(row['path']).name,done,len(chosen))
+            dst=None;created=False
+            try:
+                e,match=self.resolve(row['path'])
+                if not e or match!='exact':raise ExtractError('planned identity no longer available')
+                status=self.inspect(e,plan['texture_mode'],plan['allow_bc1'])
+                if status['status']!='ready':raise ExtractError(status.get('diagnostic',status['status']))
+                name=e.path
+                if suffix(name)=='.dds' and plan['texture_mode']=='png':name=str(PurePosixPath(name).with_suffix('.png'))
+                dst=safe_output(output,name);dst.parent.mkdir(parents=True,exist_ok=True)
+                if dst.exists():raise FileExistsError('output already exists: '+str(dst))
+                raw=self.read(e,plan['texture_mode'],plan['allow_bc1'])
+                if cancel():stopped=True;row['result']='cancelled';continue
+                with dst.open('xb') as f:
+                    created=True;f.write(raw)
+                row.update(result='extracted',output=name,bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest())
+            except Exception as exc:
+                if created:
+                    try:dst.unlink()
+                    except OSError as cleanup:row['cleanup_error']=str(cleanup)
+                row.update(result='failed',error=str(exc))
+        manifest={'schema':'snowdrop.extraction/1','toc':str(self.toc),'archive_root':str(self.root),
+                  'selected_models':plan['selected'],'texture_mode':plan['texture_mode'],
+                  'diagnostics':plan['diagnostics'],'cancelled':stopped,'files':rows}
+        dest=output/('snowdrop-extraction-'+uuid.uuid4().hex[:12]+'.json')
+        with dest.open('x',encoding='utf-8') as f:json.dump(manifest,f,ensure_ascii=False,indent=2)
+        return manifest,dest

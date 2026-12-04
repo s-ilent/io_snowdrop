@@ -40,3 +40,7 @@ Snowdrop Juice Source (.juice) preserves original bytes, ordered nested statemen
 Snowdrop Animation System Source imports .manimsys, .manimsubsys and .serveranim as persistent source archives. BV2 graph node and edge indices are preserved, and SANI v2 constant/sampled transform channels are decoded. No state-machine or root-motion execution. All 2,150 available files decoded in the isolated audit; native candidate gates pending.
 
 Snowdrop Physics Source (.mphys) archives PHYS outer records and embedded Havok SDK 20230200 framing. Convex planes and bounds are preserved; Havok DATA internals remain opaque. ResourceInventory supports explicit unique casefold matching without rewriting source identities. Candidate native acceptance pending.
+
+## Standalone SDF extractor
+
+Double-click `launch_extractor.cmd` on Windows (Python 3.10+; first launch installs Qt and the bundled Python decoder dependencies), or install `requirements-extractor.txt` and run `python sdf_browser.py`. Browse the TOC, search and select models, review related resources and missing parts, and extract to an ordinary directory. See [extractor workflow](docs/EXTRACTOR.md). Qt acceptance pending.
