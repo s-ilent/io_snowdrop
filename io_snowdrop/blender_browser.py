@@ -14,6 +14,14 @@ _session = None
 _rows = []
 _plan = None
 _updating = False
+_generation = 0
+_pending = set()
+
+
+def invalidate_plan():
+    global _plan, _generation
+    _plan = None
+    _generation += 1
 
 
 def state(context):
@@ -28,8 +36,11 @@ def open_dialog(context, name):
     # Finish the current file-selector/confirmation operator before opening
     # another dialog. The child owns its own modal handler.
     window = context.window
+    session = _session
+    generation = _generation
     def invoke():
-        if _session is None or window is None:
+        _pending.discard(invoke)
+        if _session is None or _session is not session or generation != _generation or window is None:
             return None
         try:
             if any(w == window for w in bpy.context.window_manager.windows):
@@ -38,6 +49,7 @@ def open_dialog(context, name):
         except (ReferenceError,RuntimeError) as exc:
             print('Snowdrop browser dialog could not open:',exc)
         return None
+    _pending.add(invoke)
     bpy.app.timers.register(invoke,first_interval=0.0)
     return {'FINISHED'}
 
@@ -47,6 +59,7 @@ def selection_changed(s, context):
         return
     row = selected(s)
     s.variant = ''
+    s.shop = False
     s.details = ''
     if row is None:
         return
@@ -76,6 +89,7 @@ def refresh(s, context):
         return
     _updating = True
     old = selected(s)
+    old_variant, old_shop = s.variant, s.shop
     try:
         _rows, more = _session.browse(s.view, s.query, s.extension.strip().lower(), s.folder, s.page)
         s.items.clear()
@@ -96,6 +110,9 @@ def refresh(s, context):
     finally:
         _updating = False
     selection_changed(s, context)
+    current = selected(s)
+    if old and current and old['path'] == current['path'] and old['kind'] == current['kind']:
+        s.variant, s.shop = old_variant, old_shop
 
 
 def filter_changed(s, context):
@@ -137,7 +154,7 @@ class SNOWDROP_PG_browser_state(bpy.types.PropertyGroup):
     status: StringProperty()
     variant: StringProperty(name='Model path', description='Optional exact model path from the selected group')
     shop: BoolProperty(name='Costume-shop gear', default=False)
-    related: BoolProperty(name='Related files', default=True)
+    related: BoolProperty(name='Related files (raw models)', description='Costume gear references are always followed', default=True)
     animations: BoolProperty(name='Include animations', default=False)
     cache: StringProperty(name='Cache directory', subtype='DIR_PATH')
     planned: CollectionProperty(type=SNOWDROP_PG_browser_item)
@@ -205,7 +222,7 @@ class SNOWDROP_OT_browser_open(bpy.types.Operator, ImportHelper):
         return ImportHelper.invoke(self,context,event)
 
     def execute(self, context):
-        global _session, _plan
+        global _session, _rows, _updating
         wm=context.window_manager
         wm.progress_begin(0,1)
         try:
@@ -218,9 +235,16 @@ class SNOWDROP_OT_browser_open(bpy.types.Operator, ImportHelper):
         if _session is not None:
             _session.close()
         _session=new
-        _plan=None
+        invalidate_plan()
+        _rows=[]
         s=state(context)
-        s.folder='';s.query='';s.view='costumes';s.page=0
+        _updating=True
+        try:
+            s.items.clear();s.planned.clear()
+            s.index=-1;s.plan_index=0;s.details='';s.variant='';s.shop=False
+            s.folder='';s.query='';s.extension='';s.view='costumes';s.page=0
+        finally:
+            _updating=False
         if not s.cache:
             s.cache=bpy.utils.user_resource('DATAFILES',path='snowdrop/cache',create=True)
         return open_dialog(context,'browser_dialog')
@@ -233,13 +257,16 @@ class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
     def invoke(self, context, event):
         if _session is None:
             return {'CANCELLED'}
+        invalidate_plan()
+        self._session = _session
+        self._generation = _generation
         refresh(state(context),context)
         return context.window_manager.invoke_props_dialog(self,width=1000,confirm_text='Open / Review')
 
     def draw(self, context):
         s=state(context);layout=self.layout
-        if _session is None:
-            layout.label(text='No archive loaded');return
+        if _session is None or getattr(self,'_session',None) is not _session or getattr(self,'_generation',None)!=_generation:
+            layout.label(text='Browser changed; close and reopen this dialog.');return
         row=layout.row()
         row.label(text=str(_session.catalog.toc),icon='FILE_FOLDER')
         row.operator_context='INVOKE_DEFAULT'
@@ -282,11 +309,14 @@ class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
     def execute(self, context):
         global _plan
         s=state(context);row=selected(s)
-        if _session is None or row is None:
+        if _session is None or getattr(self,'_session',None) is not _session or getattr(self,'_generation',None)!=_generation:
+            self.report({'ERROR'},'Browser changed; reopen it');return {'CANCELLED'}
+        if row is None:
             self.report({'ERROR'},'Select an indexed resource');return {'CANCELLED'}
         if row['kind']=='folder':
-            s.folder=row['path'];s.view='folders';s.query='';s.page=0
+            s.folder=row['path'];s.view='folders';s.query='';s.extension='';s.page=0
             return open_dialog(context,'browser_dialog')
+        invalidate_plan()
         try:
             _plan=_session.review(row,shop=s.shop,related=s.related,animations=s.animations,variant=s.variant)
         except Exception as exc:
@@ -316,13 +346,15 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
 
     def invoke(self, context, event):
         if _plan is None:return {'CANCELLED'}
-        self.action='import' if any(suffix(r['path'])=='.mmb' for r in _plan['rows']) else 'extract'
+        self._generation=_generation
+        self._session=_session
+        self.action='import' if any(suffix(p)=='.mmb' for p in _plan['preferred_models']) or any(suffix(r['path'])=='.mmb' for r in _plan['rows']) else 'extract'
         return context.window_manager.invoke_props_dialog(self,width=900,confirm_text='Execute')
 
     def draw(self,context):
         s=state(context);layout=self.layout
-        if _plan is None:
-            layout.label(text='No current plan');return
+        if _plan is None or getattr(self,'_generation',None)!=_generation or getattr(self,'_session',None) is not _session:
+            layout.label(text='Review expired; reopen the browser.');return
         layout.prop(self,'action',expand=True)
         layout.template_list('SNOWDROP_UL_plan','plan',s,'planned',s,'plan_index',rows=13)
         if 0<=s.plan_index<len(s.planned):
@@ -336,7 +368,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
             layout.label(text='Only checked MMB files are imported. Keep unrelated variants separate.')
             layout.prop(self,'textures');layout.prop(self,'native_graph');layout.prop(self,'pack_textures')
         missing=[r for r in _plan['rows'] if r['path'] in _plan['preferred_models'] and r['status']!='ready']
-        if missing:layout.label(text=f'{len(missing)} suggested models unavailable; review selection.',icon='ERROR')
+        if missing:layout.label(text=f'{len(missing)} suggested models unavailable; no partial family preselected.',icon='ERROR')
         for diagnostic in _plan['diagnostics'][:3]:
             layout.label(text=diagnostic)
         layout.label(text='Files are cached under the TOC fingerprint. Existing conflicts are never overwritten.')
@@ -344,7 +376,8 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
     def execute(self,context):
         s=state(context)
         try:
-            if _session is None or _plan is None:raise ValueError('No current extraction plan')
+            if _session is None or _plan is None or getattr(self,'_generation',None)!=_generation or getattr(self,'_session',None) is not _session:
+                raise ValueError('Review expired; reopen the browser')
             if not s.cache:raise ValueError('Choose a writable cache directory')
             valid={r['path'] for r in _plan['rows'] if r['status']=='ready'}
             if self.action=='inspect':
@@ -353,6 +386,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
             else:
                 chosen=[r.path for r in s.planned if r.checked and r.available]
             if not chosen or any(p not in valid for p in chosen):raise ValueError('Select available resources')
+            chosen=list(dict.fromkeys(chosen))
             models=[p for p in chosen if suffix(p)=='.mmb']
             if self.action=='import' and (not models or any(suffix(p)=='.bvm' for p in chosen)):
                 raise ValueError('Choose supported MMB models; legacy BVM conversion is not implemented')
@@ -369,6 +403,8 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                 if 'resource_database' not in manifest:raise ValueError(manifest.get('database_error','No source database produced'))
                 row=successes[chosen[0]]
                 kind='dds_top' if suffix(row['path'])=='.dds' else 'source'
+                if row.get('database',{}).get('status') in ('database_error','decoder_error'):
+                    raise ValueError(row['database'].get('diagnostic','Source decoding failed; extracted bytes retained'))
                 txt=import_database_record(root/manifest['resource_database'],chosen[0],kind)
                 self.report({'INFO'},'Source record: '+txt.name)
             elif self.action=='import':
@@ -384,13 +420,14 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                 col,rig,warnings=import_models(context,paths,textures=textures,
                     rig_mode='auto',compatible_skeletons=True,resource_root=str(root),
                     native_graph=bpy.path.abspath(self.native_graph) if self.native_graph else '',
-                    pack_textures=self.pack_textures)
+                    pack_textures=self.pack_textures,use_legacy_preview=False)
                 for obj in context.selected_objects:obj.select_set(False)
                 if rig is not None:
                     rig.select_set(True);context.view_layer.objects.active=rig
                 self.report({'INFO'},f'Imported {col.name}; {len(warnings)} diagnostics')
             else:
                 self.report({'INFO'},f'{len(successes)} files ready in {root}')
+            invalidate_plan()
             return {'FINISHED'}
         except Exception as exc:
             self.report({'ERROR'},str(exc));return {'CANCELLED'}
@@ -407,8 +444,12 @@ def register():
 
 
 def unregister():
-    global _session, _rows, _plan
+    global _session, _rows
+    invalidate_plan()
+    for callback in tuple(_pending):
+        if bpy.app.timers.is_registered(callback):bpy.app.timers.unregister(callback)
+    _pending.clear()
     if _session is not None:_session.close()
-    _session=None;_rows=[];_plan=None
+    _session=None;_rows=[]
     del bpy.types.WindowManager.snowdrop_browser
     for cls in reversed(CLASSES):bpy.utils.unregister_class(cls)

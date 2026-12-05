@@ -82,6 +82,7 @@ class BrowserSession:
     def detail(self, row):
         if row['kind'] not in ('resource', 'costume'):
             return {}
+        self.catalog.parts.clear()
         entry, _ = self.catalog.resolve(row['path'])
         return self.catalog.inspect(entry) if entry is not None else {'status': 'not indexed'}
 
@@ -92,7 +93,12 @@ class BrowserSession:
         if kind == 'costume':
             gears = row.get('shop_gears' if shop else 'main_gears', [])
             if not gears:
-                raise ValueError('No decoded gear references for this selection; browse the raw resources instead')
+                # Unavailable metadata or absent shop variant must not prevent raw extraction.
+                plan = self.catalog.plan([row['path']], related=False, animations=animations, **kwargs)
+                plan['preferred_models'] = []
+                plan['default_checked'] = [r['path'] for r in plan['rows'] if r['status']=='ready']
+                plan['diagnostics'].append('No decoded gear references for the requested variant; only the costume definition is listed.')
+                return plan
             keys = [row['path'], *gears]
             # Gear traversal is essential even if optional folder discovery is off.
             plan = self.catalog.plan(keys, related=True, animations=animations, **kwargs)
@@ -108,7 +114,9 @@ class BrowserSession:
                 if len(roots)==1 and None not in roots:
                     preferred = preferred_models(next(iter(roots)), models)
         elif kind == 'character':
-            keys = [variant] if variant in row['paths'] else preferred_models(row['root'],row['paths'])
+            if variant and variant not in row['paths']:
+                raise ValueError('The entered model path is not in the selected group')
+            keys = [variant] if variant else preferred_models(row['root'],row['paths'])
             if not keys:
                 raise ValueError('Choose a model variant explicitly')
             plan = self.catalog.plan(keys, related=related, animations=animations, **kwargs)
@@ -117,9 +125,21 @@ class BrowserSession:
             keys = [row['path']]
             plan = self.catalog.plan(keys, related=related, animations=animations, **kwargs)
             preferred = keys if suffix(row['path'])=='.mmb' else []
+        # Plan paths are canonical, including unique case-fold resolutions.
+        canonical = {r['path']:r['path'] for r in plan['rows']}
+        for r in plan['rows']:
+            for key in r.get('requested', []):
+                canonical[key]=r['path']
+        preferred = list(dict.fromkeys(canonical.get(p,p) for p in preferred))
+        ready = {r['path'] for r in plan['rows'] if r['status']=='ready'}
         selected = set(preferred)
+        # Do not silently preselect an incomplete multi-model family.
+        if not selected.issubset(ready):
+            selected.clear()
+            plan['diagnostics'].append('Suggested model family incomplete; select any partial import explicitly.')
+        explicit = {canonical.get(p,p) for p in keys if suffix(p) not in MODEL_EXTS}
         checked = [r['path'] for r in plan['rows'] if r['status']=='ready' and
-                   (suffix(r['path']) not in MODEL_EXTS or r['path'] in selected or r['path'] in keys)]
+                   (suffix(r['path']) not in MODEL_EXTS or r['path'] in selected or r['path'] in explicit)]
         plan['preferred_models'] = preferred
         plan['default_checked'] = checked
         return plan
