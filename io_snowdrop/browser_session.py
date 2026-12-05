@@ -147,5 +147,7 @@ class BrowserSession:
 
     def extract(self, plan, chosen, cache, *, database=False, **kwargs):
         # A cache directory is scoped by original TOC identity, not game name.
-        output = Path(cache).expanduser().resolve()/self.fingerprint
+        # Windows Python without long-path support fails past MAX_PATH, and deep
+        # native paths plus a 64-hex directory exceed it, so scope by a stable prefix.
+        output = Path(cache).expanduser().resolve()/self.fingerprint[:16]
         return self.catalog.extract(plan, chosen, output, database=database, **kwargs)

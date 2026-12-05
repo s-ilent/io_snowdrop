@@ -420,7 +420,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                 col,rig,warnings=import_models(context,paths,textures=textures,
                     rig_mode='auto',compatible_skeletons=True,resource_root=str(root),
                     native_graph=bpy.path.abspath(self.native_graph) if self.native_graph else '',
-                    pack_textures=self.pack_textures,use_legacy_preview=False)
+                    pack_textures=self.pack_textures,use_legacy_preview=True)
                 for obj in context.selected_objects:obj.select_set(False)
                 if rig is not None:
                     rig.select_set(True);context.view_layer.objects.active=rig
