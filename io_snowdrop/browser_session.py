@@ -8,6 +8,7 @@ from .sdf_asset_browser import matches, preferred_models, character_root, words
 
 PAGE_SIZE = 100
 MODEL_EXTS = {'.mmb', '.bvm'}
+ANIMATION_BROWSE_EXTS = {'.anim', '.serveranim', '.manimsys', '.manimsubsys'}
 
 
 class BrowserSession:
@@ -40,6 +41,10 @@ class BrowserSession:
             return [dict(r, kind='folder', path=r['root']) for r in rows], offset+PAGE_SIZE < total
         if view == 'folders':
             return self.folders(folder, text, extension, offset)
+        if view == 'animations':
+            if extension and extension not in ANIMATION_BROWSE_EXTS:
+                raise ValueError('Unsupported animation browse filter')
+            extension = extension or '.anim'
         entries, more = c.search(text, extension, PAGE_SIZE, offset=offset)
         return [self.resource_row(e.path) for e in entries], more
 
@@ -86,6 +91,26 @@ class BrowserSession:
         entry, _ = self.catalog.resolve(row['path'])
         return self.catalog.inspect(entry) if entry is not None else {'status': 'not indexed'}
 
+    def animation_info(self, path, bones=None):
+        """Read one selected clip, never scan or decode the entire clip catalogue."""
+        from .anim_container import parse, inspect_binding
+        entry, _ = self.catalog.resolve(path)
+        if entry is None or suffix(entry.path) != '.anim':
+            raise ValueError('Select an ANIM clip')
+        self.catalog.parts.clear()
+        detail = self.catalog.inspect(entry)
+        if detail['status'] != 'ready':
+            raise ValueError(detail.get('diagnostic', detail['status']))
+        if sum(c.raw_size for c in entry.chunks) > 16*1024**2:
+            raise ValueError('Clip exceeds metadata preview size limit')
+        clip = parse(self.catalog.read(entry))
+        info = dict(frames=clip.frames, rate=clip.rate, duration=clip.duration, bones=len(clip.names))
+        if bones is not None:
+            binding = inspect_binding(clip,bones)
+            info.update(compatible=binding.compatible, extra_source=binding.extra_source,
+                        missing_target=binding.missing_target, parent_conflicts=binding.parent_conflicts)
+        return info
+
     def review(self, row, *, shop=False, related=True, animations=False, variant='', **kwargs):
         kind = row['kind']
         if kind == 'folder':
@@ -123,6 +148,13 @@ class BrowserSession:
             preferred = keys
         else:
             keys = [row['path']]
+            if suffix(row['path']) in ANIMATION_BROWSE_EXTS:
+                # A clip/system selection is explicit; do not extract its whole graph closure.
+                plan = self.catalog.plan(keys, related=False, animations=True, **kwargs)
+                plan['preferred_models'] = []
+                plan['default_checked'] = [r['path'] for r in plan['rows'] if r['status']=='ready']
+                plan['default_action'] = 'animation' if suffix(row['path'])=='.anim' else 'inspect'
+                return plan
             plan = self.catalog.plan(keys, related=related, animations=animations, **kwargs)
             preferred = keys if suffix(row['path']) in MODEL_EXTS else []
         # Plan paths are canonical, including unique case-fold resolutions.

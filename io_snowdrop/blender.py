@@ -323,6 +323,7 @@ from .blender_resource_database import IMPORT_SCENE_OT_snowdrop_database_record
 
 def menu(self,context):
     self.layout.operator('snowdrop.browser_open',text='Snowdrop Asset Browser (SDF)')
+    self.layout.operator('snowdrop.browser_open',text='Browse Snowdrop Animations (SDF)').browse_animations=True
     self.layout.operator(IMPORT_SCENE_OT_snowdrop.bl_idname,text='Snowdrop Character (.mmb)')
     self.layout.operator(IMPORT_SCENE_OT_snowdrop_action.bl_idname,text='Snowdrop Animation (.anim)')
     self.layout.operator(IMPORT_SCENE_OT_snowdrop_animation_source.bl_idname,text='Snowdrop Animation Source (.anim)')

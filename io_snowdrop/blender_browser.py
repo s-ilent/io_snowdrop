@@ -1,9 +1,10 @@
 """Native Blender import dialog. All Blender API calls stay on the main thread."""
 from pathlib import Path, PurePosixPath
+import re
 
 import bpy
 from bpy.props import (BoolProperty, CollectionProperty, EnumProperty,
-                       IntProperty, PointerProperty, StringProperty)
+                       FloatProperty, IntProperty, PointerProperty, StringProperty)
 from bpy_extras.io_utils import ImportHelper
 
 from .browser_session import BrowserSession, MODEL_EXTS
@@ -54,6 +55,54 @@ def open_dialog(context, name):
     return {'FINISHED'}
 
 
+def active_rig(context):
+    obj=context.active_object
+    if obj is not None and obj.type=='ARMATURE':
+        return obj
+    if obj is not None and obj.parent is not None and obj.parent.type=='ARMATURE':
+        return obj.parent
+    return None
+
+
+def character_hint(rig):
+    # Filename-derived search suggestion, never proof of compatible animation.
+    if rig is None:
+        return ''
+    families=set()
+    for child in rig.children:
+        path=str(child.get('source_path','')).replace(chr(92),'/')
+        stem=PurePosixPath(path).stem
+        match=re.match(r'^chr_(?:her_)?(.+?)_[0-9]+(?:_|$)',stem,re.IGNORECASE)
+        if match:
+            families.add(match.group(1).replace('_',' '))
+    return next(iter(families)) if len(families)==1 else ''
+
+
+def animation_details(path, context):
+    rig=active_rig(context)
+    bones=None
+    lines=[]
+    if rig is not None and 'source_control_count' in rig:
+        try:
+            from .blender_action import rig_controls
+            _,bones,_,_=rig_controls(rig)
+        except (ValueError,RuntimeError) as exc:
+            lines.append('Target: '+str(exc))
+    info=_session.animation_info(path,bones)
+    lines.append(f"{info['frames']} samples · {info['rate']:g} Hz · {info['duration']:.3f} s")
+    lines.append(f"{info['bones']} source bones")
+    if bones is not None:
+        lines.append('Skeleton compatible' if info['compatible'] else
+                     f"Incompatible: {len(info['extra_source'])} extra bones, {len(info['parent_conflicts'])} parent conflicts")
+        if info['missing_target']:
+            lines.append(f"{len(info['missing_target'])} target bones use defaults")
+    elif rig is not None and 'source_control_count' not in rig:
+        lines.append('Animation needs a Source pose rig; reimport with that option.')
+    else:
+        lines.append('Choose a Source pose rig to check compatibility.')
+    return lines
+
+
 def selection_changed(s, context):
     if _updating or _session is None:
         return
@@ -78,6 +127,9 @@ def selection_changed(s, context):
             lines.append('Shop gear: '+', '.join(PurePosixPath(p).stem for p in row['shop_gears']))
         if row.get('diagnostic') or detail.get('diagnostic'):
             lines.append(row.get('diagnostic') or detail['diagnostic'])
+        if row['kind']=='resource' and suffix(row['path'])=='.anim' and detail.get('status')=='ready':
+            try:lines.extend(animation_details(row['path'],context))
+            except Exception as exc:lines.append('Clip preview: '+str(exc))
         s.details = '\n'.join(x for x in lines if x)
     except Exception as exc:
         s.details = str(exc)
@@ -91,7 +143,8 @@ def refresh(s, context):
     old = selected(s)
     old_variant, old_shop = s.variant, s.shop
     try:
-        _rows, more = _session.browse(s.view, s.query, s.extension.strip().lower(), s.folder, s.page)
+        extension=s.animation_format if s.view=='animations' else s.extension.strip().lower()
+        _rows, more = _session.browse(s.view, s.query, extension, s.folder, s.page)
         s.items.clear()
         for row in _rows:
             item = s.items.add()
@@ -141,9 +194,15 @@ class SNOWDROP_PG_browser_state(bpy.types.PropertyGroup):
         ('costumes','Costumes','Localized costume definitions'),
         ('characters','Model groups','Path-derived model families'),
         ('maps','Maps','Authored map-folder labels'),
+        ('animations','Animations','Clips and animation-system source resources'),
         ('folders','Folders','Native directory hierarchy'),
         ('resources','All resources','Every indexed resource, including unsupported types')], update=filter_changed)
     query: StringProperty(name='Search', update=filter_changed)
+    animation_format: EnumProperty(name='Format',items=[
+        ('.anim','Clips (.anim)','Baked skeletal animations'),
+        ('.manimsys','Animation systems','Inspect original animation-system graph'),
+        ('.manimsubsys','Animation subsystems','Inspect original subsystem graph'),
+        ('.serveranim','Server animations','Inspect original server animation source')],update=filter_changed)
     extension: StringProperty(name='Extension', description='Exact suffix, e.g. .mmb; blank for all', update=filter_changed)
     folder: StringProperty(name='Folder', update=filter_changed)
     page: IntProperty(default=0, min=0, update=refresh)
@@ -215,9 +274,13 @@ class SNOWDROP_OT_browser_open(bpy.types.Operator, ImportHelper):
     filter_glob: StringProperty(default='*.sdftoc',options={'HIDDEN'})
     archives: StringProperty(name='Archive directory (optional)',subtype='DIR_PATH')
     change_archive: BoolProperty(default=False,options={'HIDDEN'})
+    browse_animations: BoolProperty(default=False,options={'HIDDEN'})
 
     def invoke(self, context, event):
         if _session is not None and not self.change_archive:
+            if self.browse_animations:
+                s=state(context);s.view='animations';s.animation_format='.anim'
+                s.query=character_hint(active_rig(context));s.page=0
             return open_dialog(context,'browser_dialog')
         return ImportHelper.invoke(self,context,event)
 
@@ -242,7 +305,9 @@ class SNOWDROP_OT_browser_open(bpy.types.Operator, ImportHelper):
         try:
             s.items.clear();s.planned.clear()
             s.index=-1;s.plan_index=0;s.details='';s.variant='';s.shop=False
-            s.folder='';s.query='';s.extension='';s.view='costumes';s.page=0
+            s.folder='';s.extension='';s.page=0
+            s.view='animations' if self.browse_animations else 'costumes'
+            s.animation_format='.anim';s.query=character_hint(active_rig(context)) if self.browse_animations else ''
         finally:
             _updating=False
         if not s.cache:
@@ -271,10 +336,16 @@ class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
         row.label(text=str(_session.catalog.toc),icon='FILE_FOLDER')
         row.operator_context='INVOKE_DEFAULT'
         op=row.operator('snowdrop.browser_open',text='Change archive')
-        op.change_archive=True
+        op.change_archive=True;op.browse_animations=s.view=='animations'
         layout.prop(s,'view',expand=True)
         row=layout.row(align=True);row.prop(s,'query')
         if s.view in ('resources','folders'):row.prop(s,'extension')
+        if s.view=='animations':
+            row.prop(s,'animation_format')
+            rig=active_rig(context)
+            layout.label(text='Animation target: '+(rig.name if rig is not None else 'None selected'))
+            if rig is not None and 'source_control_count' not in rig:
+                layout.label(text='Use a Source pose rig to import Actions.',icon='INFO')
         if s.view=='folders':
             row=layout.row(align=True);row.operator('snowdrop.browser_up',text='',icon='TRIA_UP');row.prop(s,'folder')
         columns=layout.split(factor=0.62)
@@ -338,17 +409,24 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
     bl_options={'UNDO'}
     action: EnumProperty(name='Action',items=[
         ('import','Import MMB','Extract checked files and import checked MMBs'),
+        ('animation','Import animation','Extract the active ANIM clip and bake a Blender Action'),
         ('extract','Extract','Extract checked files only'),
         ('inspect','Inspect active resource','Store the active row and inspect its decoded source in a Blender Text')])
     textures: StringProperty(name='Texture directory override',subtype='DIR_PATH')
     native_graph: StringProperty(name='Native visuals graph override',subtype='FILE_PATH')
     pack_textures: BoolProperty(name='Pack textures',default=False)
+    rig_mode: EnumProperty(name='Rig mode',items=[('auto','Automatic','Prefer neutral bind'),('bind','Neutral bind','Neutral bind-space rig'),('affine','Source pose (animation-ready)','Required for skeletal Actions')],default='auto')
+    target_name: StringProperty(name='Target armature')
+    start: FloatProperty(name='Start frame',default=1.)
+    activate: BoolProperty(name='Activate Action',default=True)
 
     def invoke(self, context, event):
         if _plan is None:return {'CANCELLED'}
         self._generation=_generation
         self._session=_session
         self.action=_plan.get('default_action','extract')
+        rig=active_rig(context)
+        self.target_name=rig.name if rig is not None else ''
         return context.window_manager.invoke_props_dialog(self,width=900,confirm_text='Execute')
 
     def draw(self,context):
@@ -364,9 +442,16 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
         layout.label(text=f'{sum(r.checked and r.available for r in s.planned)} checked / {len(s.planned)} planned')
         if self.action=='inspect':
             layout.label(text='Inspect uses the active row, not all checked files.')
+        if self.action=='animation':
+            layout.label(text='Import uses the active .anim row, not all checked files.')
+            layout.prop_search(self,'target_name',context.scene,'objects')
+            layout.prop(self,'start');layout.prop(self,'activate')
+            target=context.view_layer.objects.get(self.target_name)
+            if target is None or target.type!='ARMATURE' or 'source_control_count' not in target:
+                layout.label(text='Choose a Source pose armature; neutral-bind rigs need reimport.',icon='ERROR')
         if self.action=='import':
             layout.label(text='Only checked MMB files are imported. Keep unrelated variants separate.')
-            layout.prop(self,'textures');layout.prop(self,'native_graph');layout.prop(self,'pack_textures')
+            layout.prop(self,'rig_mode');layout.prop(self,'textures');layout.prop(self,'native_graph');layout.prop(self,'pack_textures')
         missing=[r for r in _plan['rows'] if r['path'] in _plan['preferred_models'] and r['status']!='ready']
         if missing:layout.label(text=f'{len(missing)} suggested models unavailable; no partial family preselected.',icon='ERROR')
         for diagnostic in _plan['diagnostics'][:3]:
@@ -380,7 +465,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                 raise ValueError('Review expired; reopen the browser')
             if not s.cache:raise ValueError('Choose a writable cache directory')
             valid={r['path'] for r in _plan['rows'] if r['status']=='ready'}
-            if self.action=='inspect':
+            if self.action in ('inspect','animation'):
                 if not 0<=s.plan_index<len(s.planned):raise ValueError('Select a resource')
                 chosen=[s.planned[s.plan_index].path]
             else:
@@ -390,6 +475,15 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
             models=[p for p in chosen if suffix(p)=='.mmb']
             if self.action=='import' and (not models or any(suffix(p)=='.bvm' for p in chosen)):
                 raise ValueError('Choose supported MMB models; legacy BVM conversion is not implemented')
+            if self.action=='animation':
+                from .blender_action import rig_controls, import_action
+                if len(chosen)!=1 or suffix(chosen[0])!='.anim':
+                    raise ValueError('Select one ANIM clip in the review list')
+                target=context.view_layer.objects.get(self.target_name)
+                _,bones,_,_=rig_controls(target)
+                info=_session.animation_info(chosen[0],bones)
+                if not info['compatible']:
+                    raise ValueError(f"Incompatible animation: {len(info['extra_source'])} extra source bones, {len(info['parent_conflicts'])} parent conflicts; choose another rig or clip")
             cache=Path(bpy.path.abspath(s.cache))
             manifest,report=_session.extract(_plan,chosen,cache,database=self.action=='inspect')
             root=report.parent
@@ -407,6 +501,11 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                     raise ValueError(row['database'].get('diagnostic','Source decoding failed; extracted bytes retained'))
                 txt=import_database_record(root/manifest['resource_database'],chosen[0],kind)
                 self.report({'INFO'},'Source record: '+txt.name)
+            elif self.action=='animation':
+                path=safe_output(root,successes[chosen[0]]['output'])
+                action=import_action(context,target,path,start=self.start,activate=self.activate)
+                action['source_resource_path']=chosen[0]
+                self.report({'INFO'},f'Imported {action.name}: {action["source_samples"]} samples')
             elif self.action=='import':
                 from .blender import import_models
                 paths=[safe_output(root,successes[p]['output']) for p in models]
@@ -418,7 +517,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                     directory=next(iter(texture_dirs))
                     if directory.is_dir():textures=str(directory)
                 col,rig,warnings=import_models(context,paths,textures=textures,
-                    rig_mode='auto',compatible_skeletons=True,resource_root=str(root),
+                    rig_mode=self.rig_mode,compatible_skeletons=True,resource_root=str(root),
                     native_graph=bpy.path.abspath(self.native_graph) if self.native_graph else '',
                     pack_textures=self.pack_textures,use_legacy_preview=True)
                 for obj in context.selected_objects:obj.select_set(False)
