@@ -14,7 +14,11 @@ class BrowserSession:
     def __init__(self, toc, root=None, **kwargs):
         self.catalog = Catalog(toc, root, **kwargs)
         self._costumes = None
-        self.fingerprint = hashlib.sha256(self.catalog.toc.read_bytes()).hexdigest()
+        try:
+            self.fingerprint = hashlib.sha256(self.catalog.toc.read_bytes()).hexdigest()
+        except OSError:
+            self.catalog.close()
+            raise
 
     def close(self):
         self.catalog.close()

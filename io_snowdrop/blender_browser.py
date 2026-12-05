@@ -32,11 +32,11 @@ def open_dialog(context, name):
         if _session is None or window is None:
             return None
         try:
-            if window in bpy.context.window_manager.windows:
+            if any(w == window for w in bpy.context.window_manager.windows):
                 with bpy.context.temp_override(window=window):
                     getattr(bpy.ops.snowdrop,name)('INVOKE_DEFAULT')
-        except (ReferenceError,RuntimeError):
-            pass
+        except (ReferenceError,RuntimeError) as exc:
+            print('Snowdrop browser dialog could not open:',exc)
         return None
     bpy.app.timers.register(invoke,first_interval=0.0)
     return {'FINISHED'}
@@ -242,6 +242,7 @@ class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
             layout.label(text='No archive loaded');return
         row=layout.row()
         row.label(text=str(_session.catalog.toc),icon='FILE_FOLDER')
+        row.operator_context='INVOKE_DEFAULT'
         op=row.operator('snowdrop.browser_open',text='Change archive')
         op.change_archive=True
         layout.prop(s,'view',expand=True)
