@@ -348,7 +348,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
         if _plan is None:return {'CANCELLED'}
         self._generation=_generation
         self._session=_session
-        self.action='import' if any(suffix(p)=='.mmb' for p in _plan['preferred_models']) or any(suffix(r['path'])=='.mmb' for r in _plan['rows']) else 'extract'
+        self.action=_plan.get('default_action','extract')
         return context.window_manager.invoke_props_dialog(self,width=900,confirm_text='Execute')
 
     def draw(self,context):

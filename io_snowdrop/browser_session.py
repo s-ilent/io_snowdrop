@@ -124,7 +124,7 @@ class BrowserSession:
         else:
             keys = [row['path']]
             plan = self.catalog.plan(keys, related=related, animations=animations, **kwargs)
-            preferred = keys if suffix(row['path'])=='.mmb' else []
+            preferred = keys if suffix(row['path']) in MODEL_EXTS else []
         # Plan paths are canonical, including unique case-fold resolutions.
         canonical = {r['path']:r['path'] for r in plan['rows']}
         for r in plan['rows']:
@@ -141,6 +141,7 @@ class BrowserSession:
         checked = [r['path'] for r in plan['rows'] if r['status']=='ready' and
                    (suffix(r['path']) not in MODEL_EXTS or r['path'] in selected or r['path'] in explicit)]
         plan['preferred_models'] = preferred
+        plan['default_action'] = 'import' if (kind in ('costume','character') and any(suffix(r['path'])=='.mmb' for r in plan['rows'])) or (kind=='resource' and suffix(row['path'])=='.mmb') else 'extract'
         plan['default_checked'] = checked
         return plan
 
