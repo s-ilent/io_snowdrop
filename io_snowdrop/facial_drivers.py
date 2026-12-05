@@ -8,6 +8,7 @@ import math
 from .facial_stage import TRANSLATION, ROTATION
 from .native_bindings import FacialInput
 from .mmb24 import require
+from .coordinates import axis_matrix, axis_determinant
 
 
 @dataclass(frozen=True)
@@ -16,7 +17,7 @@ class DriverPlan:
     channels: tuple  # (variable, pose channel, component index)
 
 
-def plan(source, raw_axes=False):
+def plan(source, raw_axes=False, *, legacy_axes=False):
     if isinstance(source,(int,float)) and not isinstance(source,bool):
         require(math.isfinite(source) and -1<=source<=1,'invalid constant shape weight')
         return DriverPlan(repr(float(source)),())
@@ -24,16 +25,18 @@ def plan(source, raw_axes=False):
     require(source.mirror in (0,1,2) and source.component in ('tx','ty','tz','rx','ry','rz','sx','sy','sz'),'invalid facial channel')
     require(all(len(v)==3 and all(map(math.isfinite,v)) for v in (source.translate,source.scale)),'invalid facial reference')
     kind=source.component[0];i='xyz'.index(source.component[1]);m=source.mirror
-    index=i if raw_axes else (0,2,1)[i]
-    sign=-1 if not raw_axes and i==2 else 1
+    axis=axis_matrix(raw_axes,legacy_axes)
+    mapping=[next((j,row[k]) for j,row in enumerate(axis) if row[k]) for k in range(3)]
+    index,sign=mapping[i]
     if kind=='t':
         expr=f'{TRANSLATION[m][i]*sign}*v-({source.translate[i]!r})';channels=(('v','location',index),)
     elif kind=='s':
         expr=f'v-({source.scale[i]!r})';channels=(('v','scale',index),)
     else:
-        # Blender stores WXYZ; undo the proper source -> Blender basis rotation.
+        # Invert the axial-vector quaternion mapping (det(C)*C), not C alone.
         # Homogeneous formulas work for non-unit interpolated quaternions too.
-        w,x,y,z=('w','x','y','z') if raw_axes else ('w','x','z','(-y)')
+        det=axis_determinant(raw_axes,legacy_axes)
+        w='w';x,y,z=tuple('xyz'[j] if sign*det==1 else f'(-{"xyz"[j]})' for j,sign in mapping)
         n=f'({w}*{w}+{x}*{x}+{y}*{y}+{z}*{z})'
         if i==0:angle=f'atan2(2*({w}*{x}+{y}*{z}),{w}*{w}+{z}*{z}-{x}*{x}-{y}*{y})'
         elif i==1:angle=f'asin(max(-1,min(1,2*({w}*{y}-{z}*{x})/max(1e-30,{n}))))'

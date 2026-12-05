@@ -10,6 +10,7 @@ from bpy_extras.io_utils import ImportHelper
 from .mmb24 import require
 from .anim_container import parse
 from .action_plan import ActionPlan
+from .coordinates import axis_matrix, axis_convention, rig_uses_legacy_axes
 
 
 def rig_controls(rig):
@@ -19,7 +20,7 @@ def rig_controls(rig):
     require([b['source_index'] for b in controls]==list(range(rig['source_control_count'])),'invalid source control indices')
     names={b.name:i for i,b in enumerate(controls)}
     raw_axes=bool(rig['source_raw_axes'])
-    axis=np.eye(4) if raw_axes else np.array([[1,0,0,0],[0,0,-1,0],[0,1,0,0],[0,0,0,1]])
+    axis=np.eye(4);axis[:3,:3]=axis_matrix(raw_axes,rig_uses_legacy_axes(rig))
     bones=[];rests=[]
     for b in controls:
         require(b.parent is None or b.parent.name in names,'source control parent is a helper')
@@ -36,7 +37,8 @@ def rig_controls(rig):
 def import_action(context,rig,path, *, start=1.,activate=True):
     path=Path(path);raw=path.read_bytes();clip=parse(raw)
     controls,bones,rests,raw_axes=rig_controls(rig)
-    plan=ActionPlan(clip,bones,rests,raw_axes)
+    legacy_axes=rig_uses_legacy_axes(rig)
+    plan=ActionPlan(clip,bones,rests,raw_axes,legacy_axes=legacy_axes)
     fps=context.scene.render.fps/context.scene.render.fps_base
     times,data=plan.bake(fps,start)
     ad=rig.animation_data
@@ -67,6 +69,7 @@ def import_action(context,rig,path, *, start=1.,activate=True):
                     fc.extrapolation='CONSTANT';fc.update()
         action.use_fake_user=True
         action['source_path']=str(path);action['source_sha256']=hashlib.sha256(raw).hexdigest()
+        action['source_axis_convention']=axis_convention(raw_axes,legacy_axes)
         action['source_rate']=clip.rate;action['source_samples']=clip.frames
         action['source_duration']=clip.duration;action['source_scene_fps']=fps
         action['source_missing_controls']=len(plan.binding.missing_target)

@@ -1,6 +1,7 @@
 """Lossless source data and explicit Blender presentation conventions."""
 from pathlib import Path
 from .mmb24 import require
+from .coordinates import axis_matrix, axis_determinant
 
 
 def blender_uv(uv):
@@ -9,9 +10,15 @@ def blender_uv(uv):
 
 
 def blender_tangent(tangent, raw_axes=False):
-    """Source tangent direction in Blender axes; V flip reverses bitangent sign."""
+    """Transform direction; V flip and spatial reflection each invert handedness."""
     x,y,z,w=tangent
-    return (x,y,z,-w) if raw_axes else (x,-z,y,-w)
+    xyz=tuple(sum(a*b for a,b in zip(row,(x,y,z))) for row in axis_matrix(raw_axes))
+    return (*xyz,-axis_determinant(raw_axes)*w)
+
+
+def blender_triangles(triangles, raw_axes=False):
+    """Reverse winding under reflection to preserve transformed face normals."""
+    return triangles if raw_axes else [(a,c,b) for a,b,c in triangles]
 
 
 def bone_categories(bones, profile=None):

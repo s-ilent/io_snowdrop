@@ -29,7 +29,7 @@ sources={}
 for path in paths:
     bones,_,meshes=decode(path.read_bytes())
     for m in meshes:sources[str(path),m.name]=(bones,m)
-axis=Matrix.Identity(3) if a.raw_axes else Matrix(((1,0,0),(0,0,-1),(0,1,0)))
+axis=Matrix.Identity(3) if a.raw_axes else Matrix(((-1,0,0),(0,0,-1),(0,1,0)))
 max_weight=max_vertex=0.;negative=0;nonzero=0
 for i in range(acl.frames) if a.all_samples else sorted({0,acl.frames//2,acl.frames-1}):
     f=1+i*24/acl.rate;bpy.context.scene.frame_set(math.floor(f),subframe=f-math.floor(f))

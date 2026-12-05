@@ -27,7 +27,7 @@ sources={}
 for p in paths:
     bones,_,meshes=decode(p.read_bytes())
     for m in meshes:sources[str(p),m.name]=(bones,m)
-axis=Matrix(((1,0,0),(0,0,-1),(0,1,0)))
+axis=Matrix(((-1,0,0),(0,0,-1),(0,1,0)))
 for i in sorted({0,acl.frames//2,acl.frames-1}):
     f=1+i*24/acl.rate
     bpy.context.scene.frame_set(math.floor(f),subframe=f-math.floor(f))

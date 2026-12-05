@@ -27,9 +27,12 @@ class ActionPlanTests(unittest.TestCase):
         m=np.diag([-1.,2.,3.,1.]);m[:3,3]=[2,3,4]
         bones=[N(name='root',parent=-1,matrix=raw(m)),N(name='child',parent=0,matrix=raw(m))]
         nodes,_,_=build_plan(bones,[],['root','child']);rests=[n.rest for n in nodes]
-        a=ActionPlan(clip(),bones,rests,True);b=ActionPlan(clip(),bones,rests,False)
-        axis=np.array([[1,0,0,0],[0,0,-1,0],[0,1,0,0],[0,0,0,1]])
-        for x,y in zip(a.sample(0),b.sample(0)):np.testing.assert_allclose(axis@basis(x)@axis.T,basis(y),atol=1e-12)
+        a=ActionPlan(clip(),bones,rests,True)
+        for legacy in (False,True):
+            b=ActionPlan(clip(),bones,rests,False,legacy_axes=legacy)
+            axis=np.array([[1 if legacy else -1,0,0,0],[0,0,-1,0],[0,1,0,0],[0,0,0,1]])
+            for frame in range(2):
+                for x,y in zip(a.sample(frame),b.sample(frame)):np.testing.assert_allclose(axis@basis(x)@axis.T,basis(y),atol=1e-12)
         q,t,s=default_trs(raw(m));np.testing.assert_allclose(local_matrix(q,t,s),m,atol=1e-12)
 
     def test_quaternion_branches(self):

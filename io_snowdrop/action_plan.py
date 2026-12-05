@@ -5,6 +5,7 @@ from .mmb24 import require
 from .acl5 import open_clip, local_matrix
 from .anim_container import inspect_binding
 from .affine_rig import matrix
+from .coordinates import axis_matrix, axis_determinant
 
 
 def rotation_quaternion(r):
@@ -28,13 +29,15 @@ def default_trs(raw):
 
 
 class ActionPlan:
-    def __init__(self,clip,bones,rests,raw_axes=False):
+    def __init__(self,clip,bones,rests,raw_axes=False, *, legacy_axes=False):
         self.acl=open_clip(clip);self.binding=inspect_binding(clip,bones)
         require(self.binding.compatible,'incompatible animation skeleton: '+str((self.binding.extra_source,self.binding.parent_conflicts)))
         require(len(rests)==len(bones),'rest count mismatch')
         self.defaults=[default_trs(b.matrix) for b in bones]
         self.lookup={j:i for i,j in enumerate(self.binding.source_to_target)}
         self.raw_axes=raw_axes;self.k=[]
+        self.axis=np.array(axis_matrix(raw_axes,legacy_axes))
+        self.det=axis_determinant(raw_axes,legacy_axes)
         for i,b in enumerate(bones):
             r=np.asarray(rests[i],dtype=float)
             require(r.shape==(4,4) and np.isfinite(r).all() and np.max(np.abs(r[3]-[0,0,0,1]))<1e-6 and np.max(np.abs(r[:3,:3].T@r[:3,:3]-np.eye(3)))<2e-6 and np.linalg.det(r[:3,:3])>0,'invalid control rest')
@@ -50,7 +53,10 @@ class ActionPlan:
         a,b=self.q[:,:3],q[:,:3];aw,bw=self.q[:,3:],q[:,3:]
         v=aw*b+bw*a+np.cross(a,b);w=aw*bw-np.sum(a*b,axis=1,keepdims=True)
         if not self.raw_axes:
-            t=t[:,[0,2,1]]*np.array([1,-1,1]);v=v[:,[0,2,1]]*np.array([1,-1,1]);s=s[:,[0,2,1]]
+            t=t@self.axis.T
+            # Quaternion vector components are axial vectors, not translations.
+            v=self.det*(v@self.axis.T)
+            s=s@np.abs(self.axis).T
         result=np.concatenate((t,w,v,s),axis=1)
         require(np.isfinite(result).all(),'nonfinite action channels')
         return result

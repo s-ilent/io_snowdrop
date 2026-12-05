@@ -19,7 +19,7 @@ for p in paths:
     bones,aux,meshes=decode(p.read_bytes(),lod_mode='logical')
     decoded.append((p,bones,aux,meshes))
     for m in meshes:source[str(p),m.name]=m,source_globals(bones)
-axis=Matrix(((1,0,0),(0,0,-1),(0,1,0)))
+axis=Matrix(((-1,0,0),(0,0,-1),(0,1,0)))
 bones=shared_skeleton(decoded)
 nodes,_,_=build_plan(bones,[m for _,_,_,ms in decoded for m in ms],names_for(bones))
 basis=axis.to_4x4();errors=[]

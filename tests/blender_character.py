@@ -15,7 +15,7 @@ from io_snowdrop.blender import import_models
 from io_snowdrop.mmb24 import decode
 from io_snowdrop.rig import rest_frames, names_for
 
-AXIS = Matrix(((1,0,0),(0,0,-1),(0,1,0)))
+AXIS = Matrix(((-1,0,0),(0,0,-1),(0,1,0)))
 TOL = 1e-4
 
 
@@ -77,7 +77,7 @@ def gate(args, report):
         row={'mesh':obj['source_mesh'],'vertices':len(pos),'triangles':len(src.triangles),'morphs':len(src.morphs)}
         report['meshes'].append(row)
         assert len(obj.data.vertices)==len(pos) and len(obj.data.polygons)==len(src.triangles)
-        assert [tuple(p.vertices) for p in obj.data.polygons]==src.triangles
+        assert [tuple(p.vertices) for p in obj.data.polygons]==[(a,c,b) for a,b,c in src.triangles]
         assert obj.modifiers[0].object==rig and len(obj.data.materials)==1
         row['base_error']=max_distance([v.co for v in obj.data.vertices],pos)
         row['rest_error']=max_distance(evaluated(obj),pos)
@@ -96,8 +96,8 @@ def gate(args, report):
         tangent=obj.data.attributes['snowdrop_tangent'];sign=obj.data.attributes['snowdrop_bitangent_sign']
         assert tangent.domain=='POINT' and sign.domain=='POINT'
         assert len(tangent.data)==len(src.tangents)==len(sign.data)
-        tangent_error=max((max(abs(a-b) for a,b in zip(item.vector,(x,-z,y))) for item,(x,y,z,w) in zip(tangent.data,src.tangents)),default=0.)
-        sign_error=max((abs(item.value+t[3]) for item,t in zip(sign.data,src.tangents)),default=0.)
+        tangent_error=max((max(abs(a-b) for a,b in zip(item.vector,(-x,-z,y))) for item,(x,y,z,w) in zip(tangent.data,src.tangents)),default=0.)
+        sign_error=max((abs(item.value-t[3]) for item,t in zip(sign.data,src.tangents)),default=0.)
         row['tangent_error']=tangent_error;row['bitangent_sign_error']=sign_error
         assert max(tangent_error,sign_error)<1e-6,row
         assert obj.data.uv_layers.active.name=='UV0' and obj.data.uv_layers['UV0'].active_render

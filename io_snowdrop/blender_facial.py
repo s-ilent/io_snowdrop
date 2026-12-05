@@ -3,11 +3,13 @@ import json
 from .facial_drivers import plan, validate_control
 from .native_bindings import FacialInput
 from .mmb24 import require
+from .coordinates import rig_uses_legacy_axes
 
 
 def install_facial(rig, objects):
     require('source_control_count' in rig,'facial drivers require source-pose rig')
     raw_axes=bool(rig['source_raw_axes'])
+    legacy_axes=rig_uses_legacy_axes(rig)
     controls={b['source_name']:b for b in rig.data.bones if b.get('source_control',False)}
     require(len(controls)==rig['source_control_count'],'ambiguous facial control names')
     pending=[]
@@ -28,7 +30,7 @@ def install_facial(rig, objects):
                                  tuple(v for r in bone.matrix_local for v in r),tuple(v for r in root.matrix_local for v in r),
                                  quaternion=pb.rotation_mode=='QUATERNION',constrained=bool(pb.constraints))
                 require(bone.inherit_scale=='FULL' and bone.use_inherit_rotation and bone.use_local_location,'unsupported facial inheritance')
-            pending.append((obj,keys.key_blocks[name],pb,plan(src,raw_axes)))
+            pending.append((obj,keys.key_blocks[name],pb,plan(src,raw_axes,legacy_axes=legacy_axes)))
     require(bool(pending),'no graph facial targets matched')
     installed=[]
     try:

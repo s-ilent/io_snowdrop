@@ -9,7 +9,8 @@ from mathutils import Matrix, Vector
 from .mmb24 import decode, FormatError, require
 from .rig import rest_frames,names_for,shared_skeleton,merged_auxiliary,auxiliary_inverse_binds
 from .assembly import assemble
-from .presentation import blender_uv,blender_tangent,bone_categories,alternate_sections,TextureLookup
+from .presentation import blender_uv,blender_tangent,blender_triangles,bone_categories,alternate_sections,TextureLookup
+from .coordinates import axis_matrix, axis_convention
 
 
 def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pack_textures):
@@ -138,7 +139,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
     lookup=TextureLookup(root); image_cache={}
     alternates=alternate_labels(sections,profile)
     categories=bone_categories(bones,profile)
-    axis=Matrix.Identity(3) if raw_axes else Matrix(((1,0,0),(0,0,-1),(0,1,0)))
+    axis=Matrix(axis_matrix(raw_axes))
     basis=axis.to_4x4(); mats=[basis@Matrix(x)@basis.inverted() for x in frames]
     scene=context.scene; col=bpy.data.collections.new(decoded[0][0].stem);scene.collection.children.link(col)
     objects=[]; mesh_data=[]; arms=[]; materials=[]; images=[]; texts=[]; warnings=list(source_diagnostics)
@@ -157,6 +158,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         for i,p in enumerate(parents):
             if p>=0:edits[i].parent=edits[p]
         bpy.ops.object.mode_set(mode='OBJECT')
+        rig['source_raw_axes']=raw_axes;rig['source_axis_convention']=axis_convention(raw_axes)
         for i,b in enumerate(bones):
             bone=arm.bones[names[i]];bone['source_index']=i;bone['source_name']=b.name;bone['source_local_matrix']=list(b.matrix);bone['source_rest_global']=[v for row in frames[i] for v in row]
             if nodes is None:bone['source_bind_global']=[v for row in exact[i] for v in row]
@@ -188,11 +190,11 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                 target=basis@Matrix(expected.tolist())@basis.inverted()
                 require(max(abs(actual[i][j]-target[i][j]) for i in range(4) for j in range(4))<1e-4,'affine pose validation failed: '+n.name)
             rig['snowdrop_rig_mode']='Experimental source-pose controls and per-bind deform chains'
-            rig['source_control_count']=len(bones);rig['source_raw_axes']=raw_axes
+            rig['source_control_count']=len(bones)
             for name in names:arm.bones[name]['source_control']=True
         for section in sections:
                 path,m=section.path,section.mesh
-                mesh=bpy.data.meshes.new(m.name);mesh_data.append(mesh);positions=[axis@Vector(v) for v in m.positions];mesh.from_pydata(positions,[],m.triangles);require(not mesh.validate(),'Blender changed source topology');mesh.update()
+                mesh=bpy.data.meshes.new(m.name);mesh_data.append(mesh);positions=[axis@Vector(v) for v in m.positions];mesh.from_pydata(positions,[],blender_triangles(m.triangles,raw_axes));require(not mesh.validate(),'Blender changed source topology');mesh.update()
                 obj=bpy.data.objects.new(m.name,mesh);objects.append(obj);col.objects.link(obj);obj.parent=rig;obj['source_path']=str(path);obj['source_paths']=json.dumps([str(p) for p in section.sources]);obj['source_mesh']=m.name;obj['source_lod']=m.metadata['lod'];obj['source_mesh_flag']=m.metadata.get('mesh_flag',0)
                 for i,uv in enumerate(m.uv_layers):
                     corrected=blender_uv(uv)
@@ -261,6 +263,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         col['snowdrop_source_model_texts']=json.dumps(model_texts,ensure_ascii=False)
         col['snowdrop_preview_profile']=str(preview_profile) if preview_profile else 'legacy' if profile else 'none'
         col['source_rig_mode']=rig_mode
+        col['source_axis_convention']=axis_convention(raw_axes)
         if merge_report is not None:col['source_skeleton_merge']=json.dumps(merge_report,allow_nan=False)
         col['source_lod_mode']=lod_mode;col['source_requested_lod']=lod
         col['source_lod_selection']=json.dumps(lod_selection)
