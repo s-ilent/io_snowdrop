@@ -45,5 +45,5 @@ class MMB22Tests(unittest.TestCase):
 
     def test_version21_not_accidentally_accepted(self):
         data=bytearray(version22());data[3]=21
-        with self.assertRaisesRegex(FormatError,'expected MMB22, MMB23 or MMB24'):
+        with self.assertRaisesRegex(FormatError,'expected MMB20, MMB22, MMB23 or MMB24'):
             headers(data)

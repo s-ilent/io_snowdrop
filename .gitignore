@@ -17,3 +17,14 @@ __pycache__/
 *.sqlite3-journal
 *.sqlite3-wal
 *.sqlite3-shm
+
+# Local environments and generated addon packages
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+/wheels/
+/snowdrop-browser-*.zip
+/snowdrop-blender-tools-*.zip
+/io_snowdrop.zip
