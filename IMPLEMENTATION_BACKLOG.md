@@ -8,7 +8,7 @@ Scope: a useful character extraction/import toolkit, not complete Snowdrop engin
 |---|---|
 | Stabilization | User reports Rayman 11 import works after addon update. Existing native v0.49 report is the last broad acceptance; rerun only relevant gates on actual local assets when code changes. |
 | Distribution | A versioned addon ZIP and a matching extractor package would avoid the observed stale-addon failure. No published packages yet. Avoid expanding setup complexity. |
-| Blender-native resource browsing | Proposed, not implemented. See [design note](docs/BLENDER_BROWSER.md). Reuse headless backend; no Qt dependency in Blender. |
+| Blender-native resource browsing | Initial native dialog and shared backend implemented; Blender/Windows acceptance and wheel packaging outstanding. See [browser guide](docs/BLENDER_BROWSER.md). |
 | Character presentation | Improve automatic texture and native graph association when backed by source evidence. Preserve explicit overrides and diagnostics; do not claim game-equivalent shaders. |
 
 ## Current capabilities

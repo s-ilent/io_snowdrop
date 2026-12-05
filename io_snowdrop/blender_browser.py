@@ -1,0 +1,380 @@
+"""Native Blender import dialog. All Blender API calls stay on the main thread."""
+from pathlib import Path, PurePosixPath
+
+import bpy
+from bpy.props import (BoolProperty, CollectionProperty, EnumProperty,
+                       IntProperty, PointerProperty, StringProperty)
+from bpy_extras.io_utils import ImportHelper
+
+from .browser_session import BrowserSession, MODEL_EXTS
+from .sdf_browser_core import suffix, archive_name
+from .snowdrop_extract import safe_output
+
+_session = None
+_rows = []
+_plan = None
+_updating = False
+
+
+def state(context):
+    return context.window_manager.snowdrop_browser
+
+
+def selected(s):
+    return _rows[s.index] if 0 <= s.index < len(_rows) else None
+
+
+def selection_changed(s, context):
+    if _updating or _session is None:
+        return
+    row = selected(s)
+    s.variant = ''
+    s.details = ''
+    if row is None:
+        return
+    try:
+        detail = _session.detail(row)
+        lines = [detail.get('status', row.get('status', ''))]
+        if detail.get('all_parts'):
+            lines.append('Archives: '+', '.join(archive_name(p) for p in detail['all_parts']))
+        if detail.get('missing_parts'):
+            lines.append('Missing: '+', '.join(archive_name(p) for p in detail['missing_parts']))
+        if row.get('name_source'):
+            lines.append('Name source: '+PurePosixPath(row['name_source']).name)
+        if row.get('main_gears'):
+            lines.append('Main gear: '+', '.join(PurePosixPath(p).stem for p in row['main_gears']))
+        if row.get('shop_gears'):
+            lines.append('Shop gear: '+', '.join(PurePosixPath(p).stem for p in row['shop_gears']))
+        if row.get('diagnostic') or detail.get('diagnostic'):
+            lines.append(row.get('diagnostic') or detail['diagnostic'])
+        s.details = '\n'.join(x for x in lines if x)
+    except Exception as exc:
+        s.details = str(exc)
+
+
+def refresh(s, context):
+    global _rows, _updating
+    if _updating or _session is None:
+        return
+    _updating = True
+    old = selected(s)
+    try:
+        _rows, more = _session.browse(s.view, s.query, s.extension.strip().lower(), s.folder, s.page)
+        s.items.clear()
+        for row in _rows:
+            item = s.items.add()
+            item.label = row['name']
+            item.path = row['path']
+            item.kind = row['kind']
+        s.index = next((i for i,r in enumerate(_rows) if old and r['path']==old['path']), 0 if _rows else -1)
+        s.status = f'Page {s.page+1} · {len(_rows)} entries'+(' · more available' if more else '')
+        s.has_next = more
+    except Exception as exc:
+        _rows = []
+        s.items.clear()
+        s.index = -1
+        s.status = str(exc)
+        s.has_next = False
+    finally:
+        _updating = False
+    selection_changed(s, context)
+
+
+def filter_changed(s, context):
+    global _updating
+    if _updating:
+        return
+    _updating = True
+    try:
+        s.page = 0
+    finally:
+        _updating = False
+    refresh(s, context)
+
+
+class SNOWDROP_PG_browser_item(bpy.types.PropertyGroup):
+    label: StringProperty()
+    path: StringProperty()
+    kind: StringProperty()
+    checked: BoolProperty()
+    available: BoolProperty()
+    status: StringProperty()
+
+
+class SNOWDROP_PG_browser_state(bpy.types.PropertyGroup):
+    view: EnumProperty(name='View', items=[
+        ('costumes','Costumes','Localized costume definitions'),
+        ('characters','Model groups','Path-derived model families'),
+        ('maps','Maps','Authored map-folder labels'),
+        ('folders','Folders','Native directory hierarchy'),
+        ('resources','All resources','Every indexed resource, including unsupported types')], update=filter_changed)
+    query: StringProperty(name='Search', update=filter_changed)
+    extension: StringProperty(name='Extension', description='Exact suffix, e.g. .mmb; blank for all', update=filter_changed)
+    folder: StringProperty(name='Folder', update=filter_changed)
+    page: IntProperty(default=0, min=0, update=refresh)
+    has_next: BoolProperty()
+    items: CollectionProperty(type=SNOWDROP_PG_browser_item)
+    index: IntProperty(default=-1, min=-1, update=selection_changed)
+    details: StringProperty()
+    status: StringProperty()
+    variant: StringProperty(name='Model path', description='Optional exact model path from the selected group')
+    shop: BoolProperty(name='Costume-shop gear', default=False)
+    related: BoolProperty(name='Related files', default=True)
+    animations: BoolProperty(name='Include animations', default=False)
+    cache: StringProperty(name='Cache directory', subtype='DIR_PATH')
+    planned: CollectionProperty(type=SNOWDROP_PG_browser_item)
+    plan_index: IntProperty(default=0, min=0)
+
+
+class SNOWDROP_UL_browser(bpy.types.UIList):
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
+        row = layout.row(align=True)
+        row.label(text=item.label, icon='FILE_FOLDER' if item.kind=='folder' else 'FILE')
+        if item.kind=='resource':
+            row.label(text=item.path)
+
+
+class SNOWDROP_UL_plan(bpy.types.UIList):
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
+        row=layout.row(align=True)
+        check=row.row(align=True);check.enabled=item.available
+        check.prop(item,'checked',text='')
+        row.label(text=item.label)
+        row.label(text=item.status)
+
+
+class SNOWDROP_OT_browser_page(bpy.types.Operator):
+    bl_idname='snowdrop.browser_page'
+    bl_label='Browse page'
+    delta: IntProperty(default=1)
+    def execute(self, context):
+        s=state(context)
+        if self.delta<0 and s.page>0 or self.delta>0 and s.has_next:
+            s.page=max(0,s.page+self.delta)
+        return {'FINISHED'}
+
+
+class SNOWDROP_OT_browser_up(bpy.types.Operator):
+    bl_idname='snowdrop.browser_up'
+    bl_label='Parent folder'
+    def execute(self, context):
+        s=state(context)
+        parent=str(PurePosixPath(s.folder).parent)
+        s.folder='' if parent=='.' else parent
+        return {'FINISHED'}
+
+
+class SNOWDROP_OT_browser_open(bpy.types.Operator, ImportHelper):
+    bl_idname='snowdrop.browser_open'
+    bl_label='Open Snowdrop Archive'
+    filename_ext='.sdftoc'
+    filter_glob: StringProperty(default='*.sdftoc',options={'HIDDEN'})
+    archives: StringProperty(name='Archive directory (optional)',subtype='DIR_PATH')
+    change_archive: BoolProperty(default=False,options={'HIDDEN'})
+
+    def invoke(self, context, event):
+        if _session is not None and not self.change_archive:
+            return bpy.ops.snowdrop.browser_dialog('INVOKE_DEFAULT')
+        return ImportHelper.invoke(self,context,event)
+
+    def execute(self, context):
+        global _session, _plan
+        wm=context.window_manager
+        wm.progress_begin(0,1)
+        try:
+            new=BrowserSession(bpy.path.abspath(self.filepath),
+                bpy.path.abspath(self.archives) if self.archives else None)
+        except Exception as exc:
+            self.report({'ERROR'},str(exc));return {'CANCELLED'}
+        finally:
+            wm.progress_end()
+        if _session is not None:
+            _session.close()
+        _session=new
+        _plan=None
+        s=state(context)
+        s.folder='';s.query='';s.view='costumes';s.page=0
+        if not s.cache:
+            s.cache=bpy.utils.user_resource('DATAFILES',path='snowdrop/cache',create=True)
+        return bpy.ops.snowdrop.browser_dialog('INVOKE_DEFAULT')
+
+
+class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
+    bl_idname='snowdrop.browser_dialog'
+    bl_label='Snowdrop Asset Browser'
+
+    def invoke(self, context, event):
+        if _session is None:
+            return {'CANCELLED'}
+        refresh(state(context),context)
+        return context.window_manager.invoke_props_dialog(self,width=1000,confirm_text='Open / Review')
+
+    def draw(self, context):
+        s=state(context);layout=self.layout
+        row=layout.row()
+        row.label(text=str(_session.catalog.toc),icon='FILE_FOLDER')
+        op=row.operator('snowdrop.browser_open',text='Change archive')
+        op.change_archive=True
+        layout.prop(s,'view',expand=True)
+        row=layout.row(align=True);row.prop(s,'query')
+        if s.view in ('resources','folders'):row.prop(s,'extension')
+        if s.view=='folders':
+            row=layout.row(align=True);row.operator('snowdrop.browser_up',text='',icon='TRIA_UP');row.prop(s,'folder')
+        columns=layout.split(factor=0.62)
+        left=columns.column()
+        left.template_list('SNOWDROP_UL_browser','resources',s,'items',s,'index',rows=12)
+        row=left.row(align=True)
+        prev=row.row();prev.enabled=s.page>0;prev.operator('snowdrop.browser_page',text='Previous').delta=-1
+        row.label(text=s.status)
+        nxt=row.row();nxt.enabled=s.has_next;nxt.operator('snowdrop.browser_page',text='Next').delta=1
+        right=columns.column()
+        row_data=selected(s)
+        if row_data is not None:
+            right.label(text=row_data['name'])
+            right.label(text='Native path:')
+            # A read-only text field allows exact copying.
+            right.prop(s.items[s.index],'path',text='')
+            for line in s.details.splitlines():
+                right.label(text=line)
+            if row_data['kind']=='costume':
+                right.prop(s,'shop')
+            if row_data['kind']=='character':
+                right.prop(s,'variant')
+                for path in row_data['paths'][:12]:
+                    right.label(text=PurePosixPath(path).name)
+                if len(row_data['paths'])>12:right.label(text='Use Folders view for all variants')
+            if row_data['kind']=='folder':
+                right.label(text='Open to browse this folder.')
+        layout.prop(s,'cache')
+        row=layout.row();row.prop(s,'related');row.prop(s,'animations')
+        layout.label(text='Review files before extraction or import. No thumbnails or background indexing in this version.')
+
+    def execute(self, context):
+        global _plan
+        s=state(context);row=selected(s)
+        if _session is None or row is None:
+            self.report({'ERROR'},'Select an indexed resource');return {'CANCELLED'}
+        if row['kind']=='folder':
+            s.folder=row['path'];s.view='folders';s.query='';s.page=0
+            return bpy.ops.snowdrop.browser_dialog('INVOKE_DEFAULT')
+        try:
+            _plan=_session.review(row,shop=s.shop,related=s.related,animations=s.animations,variant=s.variant)
+        except Exception as exc:
+            self.report({'ERROR'},str(exc));return {'CANCELLED'}
+        s.planned.clear()
+        defaults=set(_plan['default_checked'])
+        for r in sorted(_plan['rows'],key=lambda r:(suffix(r['path']) not in MODEL_EXTS,r['path'])):
+            item=s.planned.add()
+            item.path=r['path'];item.label=PurePosixPath(r['path']).name
+            item.available=r['status']=='ready';item.status=r['status']
+            item.checked=item.path in defaults
+        s.plan_index=0
+        return bpy.ops.snowdrop.browser_review('INVOKE_DEFAULT')
+
+
+class SNOWDROP_OT_browser_review(bpy.types.Operator):
+    bl_idname='snowdrop.browser_review'
+    bl_label='Review Snowdrop resources'
+    bl_options={'UNDO'}
+    action: EnumProperty(name='Action',items=[
+        ('import','Import MMB','Extract checked files and import checked MMBs'),
+        ('extract','Extract','Extract checked files only'),
+        ('inspect','Inspect active resource','Store the active row and inspect its decoded source in a Blender Text')])
+    textures: StringProperty(name='Texture directory override',subtype='DIR_PATH')
+    native_graph: StringProperty(name='Native visuals graph override',subtype='FILE_PATH')
+    pack_textures: BoolProperty(name='Pack textures',default=False)
+
+    def invoke(self, context, event):
+        if _plan is None:return {'CANCELLED'}
+        self.action='import' if any(suffix(r['path'])=='.mmb' for r in _plan['rows']) else 'extract'
+        return context.window_manager.invoke_props_dialog(self,width=900,confirm_text='Execute')
+
+    def draw(self,context):
+        s=state(context);layout=self.layout
+        layout.prop(self,'action',expand=True)
+        layout.template_list('SNOWDROP_UL_plan','plan',s,'planned',s,'plan_index',rows=13)
+        if 0<=s.plan_index<len(s.planned):
+            layout.prop(s.planned[s.plan_index],'path',text='Active path')
+        layout.label(text=f'{sum(r.checked and r.available for r in s.planned)} checked / {len(s.planned)} planned')
+        if self.action=='inspect':
+            layout.label(text='Inspect uses the active row, not all checked files.')
+        if self.action=='import':
+            layout.label(text='Only checked MMB files are imported. Keep unrelated variants separate.')
+            layout.prop(self,'textures');layout.prop(self,'native_graph');layout.prop(self,'pack_textures')
+        missing=[r for r in _plan['rows'] if r['path'] in _plan['preferred_models'] and r['status']!='ready']
+        if missing:layout.label(text=f'{len(missing)} suggested models unavailable; review selection.',icon='ERROR')
+        for diagnostic in _plan['diagnostics'][:3]:
+            layout.label(text=diagnostic)
+        layout.label(text='Files are cached under the TOC fingerprint. Existing conflicts are never overwritten.')
+
+    def execute(self,context):
+        s=state(context)
+        try:
+            if _session is None or _plan is None:raise ValueError('No current extraction plan')
+            if not s.cache:raise ValueError('Choose a writable cache directory')
+            valid={r['path'] for r in _plan['rows'] if r['status']=='ready'}
+            if self.action=='inspect':
+                if not 0<=s.plan_index<len(s.planned):raise ValueError('Select a resource')
+                chosen=[s.planned[s.plan_index].path]
+            else:
+                chosen=[r.path for r in s.planned if r.checked and r.available]
+            if not chosen or any(p not in valid for p in chosen):raise ValueError('Select available resources')
+            models=[p for p in chosen if suffix(p)=='.mmb']
+            if self.action=='import' and (not models or any(suffix(p)=='.bvm' for p in chosen)):
+                raise ValueError('Choose supported MMB models; legacy BVM conversion is not implemented')
+            cache=Path(bpy.path.abspath(s.cache))
+            manifest,report=_session.extract(_plan,chosen,cache,database=self.action=='inspect')
+            root=report.parent
+            successes={r['path']:r for r in manifest['files'] if r['result'] in ('extracted','already present')}
+            failed=[p for p in chosen if p not in successes]
+            if failed:
+                errors=[r.get('error',r['result']) for r in manifest['files'] if r['path'] in failed]
+                raise ValueError(f'{len(failed)} selected resources failed; see {report}: {errors[0] if errors else failed[0]}')
+            if self.action=='inspect':
+                from .blender_resource_database import import_database_record
+                if 'resource_database' not in manifest:raise ValueError(manifest.get('database_error','No source database produced'))
+                row=successes[chosen[0]]
+                kind='dds_top' if suffix(row['path'])=='.dds' else 'source'
+                txt=import_database_record(root/manifest['resource_database'],chosen[0],kind)
+                self.report({'INFO'},'Source record: '+txt.name)
+            elif self.action=='import':
+                from .blender import import_models
+                paths=[safe_output(root,successes[p]['output']) for p in models]
+                # Only use a common existing adjacent texture directory. Native
+                # graph selection remains explicit; no guessed graph binding.
+                texture_dirs={p.parent.parent/'textures' for p in paths}
+                textures=bpy.path.abspath(self.textures) if self.textures else ''
+                if not textures and len(texture_dirs)==1:
+                    directory=next(iter(texture_dirs))
+                    if directory.is_dir():textures=str(directory)
+                col,rig,warnings=import_models(context,paths,textures=textures,
+                    rig_mode='auto',compatible_skeletons=True,resource_root=str(root),
+                    native_graph=bpy.path.abspath(self.native_graph) if self.native_graph else '',
+                    pack_textures=self.pack_textures)
+                for obj in context.selected_objects:obj.select_set(False)
+                if rig is not None:
+                    rig.select_set(True);context.view_layer.objects.active=rig
+                self.report({'INFO'},f'Imported {col.name}; {len(warnings)} diagnostics')
+            else:
+                self.report({'INFO'},f'{len(successes)} files ready in {root}')
+            return {'FINISHED'}
+        except Exception as exc:
+            self.report({'ERROR'},str(exc));return {'CANCELLED'}
+
+
+CLASSES=(SNOWDROP_PG_browser_item,SNOWDROP_PG_browser_state,SNOWDROP_UL_browser,SNOWDROP_UL_plan,
+         SNOWDROP_OT_browser_page,SNOWDROP_OT_browser_up,SNOWDROP_OT_browser_open,
+         SNOWDROP_OT_browser_dialog,SNOWDROP_OT_browser_review)
+
+
+def register():
+    for cls in CLASSES:bpy.utils.register_class(cls)
+    bpy.types.WindowManager.snowdrop_browser=PointerProperty(type=SNOWDROP_PG_browser_state,options={'SKIP_SAVE'})
+
+
+def unregister():
+    global _session, _rows, _plan
+    if _session is not None:_session.close()
+    _session=None;_rows=[];_plan=None
+    del bpy.types.WindowManager.snowdrop_browser
+    for cls in reversed(CLASSES):bpy.utils.unregister_class(cls)
