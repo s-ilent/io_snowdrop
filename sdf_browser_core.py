@@ -155,6 +155,36 @@ class Catalog:
             self._character_index=CharacterIndex(paths)
         return self._character_index.search(text,offset,limit)
 
+    def costumes(self, text='', offset=0, limit=100):
+        """Optional named costume view. Missing metadata never hides raw resources."""
+        from io_snowdrop.costume import parse, label
+        from io_snowdrop.locpack import capture
+        from sdf_asset_browser import matches
+        translations={};locale_path='steambot/localization/packages/english/menus.locpack'
+        locale,match=self.resolve(locale_path)
+        if locale is not None:
+            try:
+                doc=capture(self.read(locale))
+                if doc['status']=='decoded' and doc['kind']==6:
+                    translations={r['guid'].casefold():r['text'] for r in doc['records']}
+            except (ValueError,OSError):pass
+        rows=[]
+        for path,payload in self.db.execute("SELECT path,payload FROM files WHERE ext='.costume' ORDER BY path"):
+            entry=unpack_entry(path,payload)
+            try:
+                if sum(c.raw_size for c in entry.chunks)>256*1024:
+                    raise ExtractError('costume definition too large')
+                data=parse(self.read(entry))
+                name=label(data,translations) or PurePosixPath(path).stem
+                row=dict(data,path=path,name=name,status='decoded',
+                         name_source=locale.path if translations.get(data['name_guid']) else path)
+            except (ValueError,OSError) as exc:
+                row=dict(path=path,name=PurePosixPath(path).stem,status='unavailable',diagnostic=str(exc))
+            terms=' '.join([row['name'],path,*row.get('main_gears',[]),*row.get('shop_gears',[])])
+            if matches(terms,text):rows.append(row)
+        rows.sort(key=lambda r:(r['name'].casefold(),r['path']))
+        return rows[offset:offset+limit],len(rows)
+
     def map_names(self, text='', offset=0, limit=100):
         """TOC-backed authored map-folder labels; no extraction or name guesses."""
         from io_snowdrop.asset_metadata import map_aliases, search_aliases

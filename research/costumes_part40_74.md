@@ -1,0 +1,9 @@
+# Costume metadata, parts 40 and 74
+
+User provided both archive parts. All 79 costume definitions and both Costume/CostumeBundle schema files extracted with the existing WEST reader. The costume schema identifies myName as localization varmap, myCostumeIcon as texture and myGearsCollection / myCostumeImpostorGearsCollection as separate gear collections. Gear myFilePath is an object/gear asset reference. No schema execution required.
+
+The targeted metadata reader parsed 79/79 definitions; 79/79 name GUIDs matched English menus.locpack. Four source fallback labels differ from the English localized value, confirming the need for the GUID join. 79 main references (73 distinct paths) and 73 shop references (72 distinct paths), total 145 distinct graph paths; all indexed in the TOC (100 in part 16, 45 in part 15) and all their archive parts available locally. 72 costume icons indexed (case-insensitive path lookup in exploratory audit). No thumbnail rendering or additional graph traversal performed. Six definitions lack shop gear; three groups share a main gear (Globox 01: two names; Grand Minimus 01: three; Barbara 01: four). Retain separate costume identities and do not infer differences in underlying geometry.
+
+Examples of direct source name/gear associations: Classic Rayman -> skn_rayman_11; Raymesis -> skn_rayman_05; Barbamazon -> skn_barbara_11; Betilla The Fairy -> skn_barbara_17. These are gear graph identities, not guessed model numbers. Prior Rayman 11 graph inspection established its actual main MMB link.
+
+Exact new reader blob 475aa6152201b03ce2b48b562245eb89654678bb tested against all 79 real definitions and English localization CSV. No new synthetic fixture suite. Catalog adapter added but not executed in full checkout. No game payload or static roster committed. The new native browser remains unimplemented. Stop name research here unless an actual browser issue requires further data.

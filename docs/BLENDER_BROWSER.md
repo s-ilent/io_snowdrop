@@ -58,3 +58,9 @@ References: [WindowManager API](https://docs.blender.org/api/4.5/bpy.types.Windo
 ## Acceptance
 
 One version-matched addon package; load a real local TOC; search and select one character; import main model with relevant textures, no Qt window and no automatic pip; reimport using verified cache; report missing model chunks and incompatible variants clearly. Smoke registration/unregistration and one real Windows Blender sample are enough for initial acceptance. No game data shipped; no all-LOD or runtime graph changes.
+
+## Costume metadata resolved (5 December 2026)
+
+Parts 74 and 40 supplied. All 79 observed costume definitions decoded by a small, targeted metadata reader, using the documented fields in costume.fruit; no general Fruit interpreter. All 79 name GUIDs join to English menus.locpack. 79 main and 73 shop gear references (145 distinct graph paths), all indexed and locally available in parts 15/16. 72 shop portrait references, all indexed. Some distinct costumes share a main gear graph: do not merge their identities or assume they represent different geometry.
+
+Catalog.costumes exposes an optional named view using English localization where available, embedded source labels otherwise, and raw costume paths with diagnostics when metadata cannot be read. Main and shop gear paths remain separate; the existing graph planner can resolve candidate dependencies when an asset is selected. No static hardcoded name table, no exhaustive recursive indexing, no automatic portrait decoding or new UI yet. This is sufficient naming work for the first browser; next focus on the native import dialog. See [real-corpus report](../research/costumes_part40_74.md).
