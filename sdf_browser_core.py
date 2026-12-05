@@ -155,6 +155,14 @@ class Catalog:
             self._character_index=CharacterIndex(paths)
         return self._character_index.search(text,offset,limit)
 
+    def map_names(self, text='', offset=0, limit=100):
+        """TOC-backed authored map-folder labels; no extraction or name guesses."""
+        from io_snowdrop.asset_metadata import map_aliases, search_aliases
+        if not hasattr(self,'_map_aliases'):
+            paths=(r[0] for r in self.db.execute("SELECT path FROM files WHERE ext='.txt' AND instr(folded,'/_mapname_')>0"))
+            self._map_aliases=map_aliases(paths)
+        return search_aliases(self._map_aliases,text,offset,limit)
+
     def related(self, e, animations=False):
         parts=PurePosixPath(e.path).parts
         character=next((p for p in reversed(parts[:-1]) if p.lower().startswith('chr_')),None)

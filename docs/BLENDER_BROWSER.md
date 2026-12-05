@@ -1,6 +1,6 @@
 # Proposed Blender-native resource browser
 
-Status: design only, not implemented. The existing standalone extractor remains supported. Goal: let a user select a game installation and a character inside Blender, then import it without manually opening another program or locating extracted filenames.
+Status: UI design only; localization decoder and TOC map-name metadata implemented. No native dialog yet. The existing standalone extractor remains supported. Goal: let a user select a game installation and a character inside Blender, then import it without manually opening another program or locating extracted filenames.
 
 ## Reuse the headless backend
 
@@ -29,13 +29,23 @@ Keep catalogue data in an addon session/cache rather than storing a million reso
 
 A TOC-only inventory and targeted local archive inspection on 5 December 2026 found:
 
-- 37 .locpack resources, all in sdf-A-0068.sdfdata. The shared characters.locpack is only 1,821 raw bytes; english/menus.locpack is 198,867 bytes. This archive part is not in the currently available local corpus.
+- 37 .locpack resources, all in sdf-A-0068.sdfdata. The shared characters.locpack is only 1,821 raw bytes; english/menus.locpack is 198,867 bytes. Part 68 has now been supplied and all packages decoded (see below).
 - steambot/rl/bundle/enginedata/localisation/localisation.loc8, 2,757,896 raw bytes, part 70. Its relationship to the modern costume roster is not established.
 - 75 DDS paths under steambot/baked/ui/textures/shop/portrait/, including descriptive character/costume names. Examples include barbarabaguette, barbamazon and betillathefairy. Names alone do not establish a numbered model mapping.
 - 1,218 _mapname_*.txt paths in baked map directories, suggesting a cheap GUID-to-authored-map-name index directly from the TOC.
 - Available gear graphs in part 16 contain explicit references: skn_rayman_11.mgraphobject includes the exact main MMB path and six head/clothes DDS paths; the separate shop graph includes both main and shop MMB paths. skn_barbara_01.mgraphobject references chr_barbara_01_visuals.mcompoundnode. These are observed path strings, not proof of every runtime binding; do not auto-select both Rayman rigs.
 
 First investigate localization and shop/gear associations using small relevant resources, not the engine binary. Part 68 is the best next sample (localization packs and relevant Juice/Fruit resources). Use the existing BV2 reader and candidate graph traversal for cross-references. A display label is metadata with provenance and locale, never a replacement for native path identity. If no reliable name mapping exists, use the native folder/file label; optional user alias tables are acceptable. Do not invent numeric-to-character associations or block browser work on localization decoding.
+
+## Part 68 results and next naming data
+
+All 37 localization packages are UTF-8 CSV. Header rows specify kind and count; observed kinds 4/6/7 have widths 10/4/5 respectively. All 59,097 records parsed, and original bytes (5,416,362) round-trip exactly. The English menu contains GUID-keyed costume display names; characters.locpack contains only 18 dialogue speaker records, not the numbered costume roster. No numeric model mapping has been proven by localization alone.
+
+A further TOC search found 79 actual .costume records in steambot/game system data/juice/costume/: 57 in part 74 and 22 in part 40. Named entries include costume_rayman_raymesis, costume_rayman_roocket and costume_barbara_amazonia. Their schemas costume.fruit and costumebundle.fruit are in part 40. Prioritize part 74, then part 40, to establish costume-to-gear/portrait/localization links. Inspect the resources before assigning a display name to a numbered rig.
+
+The new locpack source decoder preserves original GUIDs, raw CSV field strings (including large integer identifiers) and original bytes. It is registered in the resource database. The map_aliases helper and Catalog.map_names expose all 1,218 unambiguous authored map markers from the existing TOC. Both are headless and intended for the eventual dialog; neither changes native identity or implies map conversion. No original localization files or strings table committed.
+
+For the dialog: prefer a wide, resizable where supported, task-oriented native operator dialog over a dockable editor. Keep setup/cache controls compact, a persistent navigation/view/search state, a result list and selection details. Browsing and reviewing a selection should not execute import. Offer a deliberate import/extract/inspect action. Provide a raw resource mode even if the asset metadata is absent or wrong. Exact native paths remain copyable; show friendly labels beside them, not instead of them. No requirement for dockability, custom editor types, Qt in Blender or generated placeholder asset libraries.
 
 ## Native Asset Browser integration
 

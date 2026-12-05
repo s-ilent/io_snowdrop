@@ -7,7 +7,7 @@ import uuid
 import zlib
 
 SCHEMA = 1
-DECODER_REVISION = '0.50.1'
+DECODER_REVISION = '0.50.1+locpack1'
 
 
 def canonical(value):
@@ -50,6 +50,9 @@ def decode_payload(path, raw, kind, options):
             doc = capture(raw)
         elif ext == '.mphys':
             from .mphys import capture
+            doc = capture(raw)
+        elif ext == '.locpack':
+            from .locpack import capture
             doc = capture(raw)
         elif ext == '.juice':
             from .juice import capture
