@@ -177,9 +177,13 @@ def headers(data, *, properties=None, layout=None, source_fields=False, declared
         word=layout_word(r,skinned=skinned,gpu=gpu)
         if not skinned:require(word in (0,2),'unsupported static layout word')
         mark(word_start,r.pos,name+' layout word','framed')
+        adjacency_stride=16
         if gpu:
             extra=r.read('IB'); mark(r.pos-5,r.pos,name+' GPU header words','framed'); lod_count=r.one('B'); lodmap=r.one('I')
-            require(word>>24==1 and extra[1]==0 and extra[0]>>24==6,'unsupported GPU header')
+            # Bubble Dreamer hair: seven u32 triangle references instead of six u16.
+            wide=(flag,word,extra)==(4,0x01000008,(0x07000000,1))
+            require(word>>24==1 and ((extra[1]==0 and extra[0]>>24==6) or wide),'unsupported GPU header')
+            if wide:adjacency_stride=32
         else:
             # Physical LOD count (u8) and eight packed logical LOD nibbles (u32).
             # This holds for both non-GPU flags, even when the map begins with zeros.
@@ -249,12 +253,12 @@ def headers(data, *, properties=None, layout=None, source_fields=False, declared
             geometry_range(start,size); spans.append((start,start+size))
             if gpu:
                 require(0<=s1-s0<=16 and si-s1==nv*strides[1] and size>=si-s0+ni*index_bytes,'GPU primary layout mismatch')
-                require(q[2]==nv*16 and q[5]==nv*sw[0],'GPU secondary layout mismatch')
+                require(q[2]==nv*adjacency_stride and q[5]==nv*sw[0],'GPU secondary layout mismatch')
                 for a,z in ((q[1],q[2]),(q[4],q[5])): geometry_range(a,z); spans.append((a,a+z))
             else:
                 require(s1-s0>=nv*strides[0] and si-s1>=nv*strides[1] and size>=si-s0+ni*index_bytes,'primary layout mismatch')
                 if q: geometry_range(q[-2],q[-1]); spans.append((q[-2],q[-2]+q[-1]))
-        hs.append(dict(name=name,bounds=bounds,palette=palette,attrs=attrs,source=source,strides=strides,source_stride=sw[0],scales=scales,lods=lods,names=names,gpu=gpu,lodmap=lodmap,word=word,optional=optval,color_words=color_defaults,float_geometry=float_frame,post=post,index_width=index_bytes,mesh_flag=flag))
+        hs.append(dict(name=name,bounds=bounds,palette=palette,attrs=attrs,source=source,strides=strides,source_stride=sw[0],scales=scales,lods=lods,names=names,gpu=gpu,lodmap=lodmap,word=word,optional=optval,color_words=color_defaults,float_geometry=float_frame,post=post,index_width=index_bytes,mesh_flag=flag,adjacency_stride=adjacency_stride))
         if layout is not None or source_fields: hs[-1]['header_fields']=dict(flag=flag,gpu_extra=extra if gpu else None,unknown_floats=af,tail=tail)
     end=r.pos; spans.sort(); require(all(a>=end and (i==0 or a>=spans[i-1][1]) for i,(a,b) in enumerate(spans)),'overlapping geometry ranges')
     require(spans[0][0]<=len(data),'incomplete header/property directory')
@@ -298,8 +302,8 @@ def _decode(data,lod,lod_mode,selection,source_snapshot=None):
                 norms.append(tuple(max(-1,v/127) for v in normal[:3])); tang.append(tuple(max(-1,v/127) for v in get((5,0),i,True)))
             for c,scale in enumerate(h['scales']):
                 raw=get((7,c),i); uv[c].append(uv_value(attrs[(7,c)][0],raw,scale))
-                if gpu and c==0 and raw!=struct.unpack_from('<2h',data,q[1]+16*i):
-                    raise FormatError(f'{h["name"]}: LOD {j} vertex {i} at 0x{q[1]+16*i:x}: GPU UV correspondence mismatch')
+                if gpu and c==0 and raw!=struct.unpack_from('<2h',data,q[1]+h['adjacency_stride']*i):
+                    raise FormatError(f'{h["name"]}: LOD {j} vertex {i} at 0x{q[1]+h["adjacency_stride"]*i:x}: GPU UV correspondence mismatch')
             if (8,0) in attrs: colors.append(tuple(v/255 for v in get((8,0),i)))
             for c,layer in enumerate(extra_colors,1):layer.append(tuple(v/255 for v in get((8,c),i)))
             if not palette:
