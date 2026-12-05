@@ -8,13 +8,34 @@ The archive reader, texture reconstruction, catalogue, character grouping and re
 
 Blender 4.5 bundles Python 3.11, so the current stdlib compression.zstd path is unavailable there. For direct SDF reads, ship an appropriate zstandard wheel with the addon or explicitly use an available supported native library; no runtime pip or system-Python assumption. DDS reconstruction itself does not require Pillow; keep PNG optional. Check the actual packaged addon on Windows before claiming this path works.
 
-## First usable UI
+## First usable UI: full native operator dialog
 
-Use a native bpy panel/dialog with a searchable UIList: game TOC, archive root, writable local cache path, grouped characters, model variants and availability; a single Import Character action for the selected main model family. Retain explicit variant selection and missing-resource diagnostics. Existing name-based defaults are suggestions, not proof of skeleton compatibility.
+Use File > Import > Snowdrop Asset Browser as the primary entry point. A wide custom operator dialog via WindowManager.invoke_props_dialog and native UILayout/UIList is preferable to a sidebar-only design. The sidebar may provide a shortcut. Blender's existing file selector can select the TOC or cache location; it is not a virtual archive file provider. Separate Blender windows still use built-in editor types; do not implement a custom editor or a hand-drawn GUI framework.
+
+Provide multiple views of the same catalogue, not a separate simplified database:
+
+- Assets/characters: named groups, graph/gear associations where verified, explicit variant choices, thumbnails if an actual indexed portrait can be associated.
+- Folders: original native directory hierarchy with breadcrumbs and filterable entries.
+- All resources: searchable native paths, format and availability filters, pagination or bounded results.
+- Selection/details: exact native identity, archive parts, resource type, dependencies and missing data; distinguish candidate associations from verified ones. Import only formats with implemented conversion, offer source inspection or extraction for others.
+
+Keep the full raw resource view accessible without hiding unsupported or unclassified entries. Character grouping is a convenience, not a claim about the game's asset ontology. Search both display aliases and native paths. Preserve selection when switching views where possible.
+
+Use the existing planner and verified extraction backend to populate a persistent user-writable cache and pass selected model paths to import_models with automatic rig mode and compatible skeletons. Resolve texture folder and native visuals graph only when association is unambiguous, using the existing resource-root contract. Avoid treating every related model as part of the selected character. Files retained in the cache must remain accessible for texture links unless packed. Do not delete an arbitrary cache/output directory on unload.
 
 Keep catalogue data in an addon session/cache rather than storing a million resource entries in the .blend. For long operations, avoid touching bpy from worker threads. Prefer a helper process for expensive archive indexing and extraction, polled by a modal operator/timer; perform Blender conversion on the main thread. A first prototype can be simpler and synchronous only if its limitations are explicit.
 
-Use the existing planner and verified extraction backend to populate a persistent user-writable cache and pass selected model paths to import_models with automatic rig mode and compatible skeletons. Resolve texture folder and native visuals graph only when association is unambiguous, using the existing resource-root contract. Avoid treating every related model as part of the selected character. Files retained in the cache must remain accessible for texture links unless packed. Do not delete an arbitrary cache/output directory on unload.
+## Display names: source-backed aliases
+
+A TOC-only inventory and targeted local archive inspection on 5 December 2026 found:
+
+- 37 .locpack resources, all in sdf-A-0068.sdfdata. The shared characters.locpack is only 1,821 raw bytes; english/menus.locpack is 198,867 bytes. This archive part is not in the currently available local corpus.
+- steambot/rl/bundle/enginedata/localisation/localisation.loc8, 2,757,896 raw bytes, part 70. Its relationship to the modern costume roster is not established.
+- 75 DDS paths under steambot/baked/ui/textures/shop/portrait/, including descriptive character/costume names. Examples include barbarabaguette, barbamazon and betillathefairy. Names alone do not establish a numbered model mapping.
+- 1,218 _mapname_*.txt paths in baked map directories, suggesting a cheap GUID-to-authored-map-name index directly from the TOC.
+- Available gear graphs in part 16 contain explicit references: skn_rayman_11.mgraphobject includes the exact main MMB path and six head/clothes DDS paths; the separate shop graph includes both main and shop MMB paths. skn_barbara_01.mgraphobject references chr_barbara_01_visuals.mcompoundnode. These are observed path strings, not proof of every runtime binding; do not auto-select both Rayman rigs.
+
+First investigate localization and shop/gear associations using small relevant resources, not the engine binary. Part 68 is the best next sample (localization packs and relevant Juice/Fruit resources). Use the existing BV2 reader and candidate graph traversal for cross-references. A display label is metadata with provenance and locale, never a replacement for native path identity. If no reliable name mapping exists, use the native folder/file label; optional user alias tables are acceptable. Do not invent numeric-to-character associations or block browser work on localization decoding.
 
 ## Native Asset Browser integration
 
@@ -22,7 +43,7 @@ The built-in Asset Browser indexes Blender datablocks marked as assets in .blend
 
 If desired later, offer "Mark imported character as asset" or save a generated local .blend asset library on demand, with thumbnails only for actual imported assets. This is separate from browsing original SDF resources. No eager materialization of the whole catalogue.
 
-References: [Blender 4.5 UIList API](https://docs.blender.org/api/4.5/bpy.types.UIList.html), [Asset Libraries](https://docs.blender.org/manual/en/4.5/files/asset_libraries/introduction.html).
+References: [WindowManager API](https://docs.blender.org/api/4.5/bpy.types.WindowManager.html), [Blender 4.5 UIList API](https://docs.blender.org/api/4.5/bpy.types.UIList.html), [Asset Libraries](https://docs.blender.org/manual/en/4.5/files/asset_libraries/introduction.html).
 
 ## Acceptance
 
