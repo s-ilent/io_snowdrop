@@ -1,0 +1,126 @@
+"""Shared session for a native browser; no bpy, Qt, or game-specific label table."""
+from pathlib import Path, PurePosixPath
+import hashlib
+
+from .sdf_browser_core import Catalog, suffix
+from .sdf_asset_browser import matches, preferred_models, character_root, words
+
+
+PAGE_SIZE = 100
+MODEL_EXTS = {'.mmb', '.bvm'}
+
+
+class BrowserSession:
+    def __init__(self, toc, root=None, **kwargs):
+        self.catalog = Catalog(toc, root, **kwargs)
+        self._costumes = None
+        self.fingerprint = hashlib.sha256(self.catalog.toc.read_bytes()).hexdigest()
+
+    def close(self):
+        self.catalog.close()
+
+    def browse(self, view, text='', extension='', folder='', page=0):
+        offset = max(0, page) * PAGE_SIZE
+        c = self.catalog
+        if view == 'costumes':
+            if self._costumes is None:
+                self._costumes = c.costumes(limit=10000)[0]
+            rows = [dict(r, kind='costume') for r in self._costumes
+                    if matches(' '.join([r['name'], r['path'], *r.get('main_gears', []), *r.get('shop_gears', [])]), text)]
+            return rows[offset:offset+PAGE_SIZE], offset+PAGE_SIZE < len(rows)
+        if view == 'characters':
+            rows, total = c.characters(text, offset, PAGE_SIZE)
+            return [dict(r, kind='character', path=r['root']) for r in rows], offset+PAGE_SIZE < total
+        if view == 'maps':
+            rows, total = c.map_names(text, offset, PAGE_SIZE)
+            return [dict(r, kind='folder', path=r['root']) for r in rows], offset+PAGE_SIZE < total
+        if view == 'folders':
+            return self.folders(folder, text, extension, offset)
+        entries, more = c.search(text, extension, PAGE_SIZE, offset=offset)
+        return [self.resource_row(e.path) for e in entries], more
+
+    @staticmethod
+    def resource_row(path):
+        return {'kind': 'resource', 'path': path, 'name': PurePosixPath(path).name}
+
+    def folders(self, folder, text, extension, offset):
+        # SQLite's primary-key range restricts work to this exact subtree.
+        # '/' is followed by '0' in binary collation, so this is a prefix range.
+        folder = folder.strip('/')
+        prefix = folder+'/' if folder else ''
+        where = []
+        args = []
+        if prefix:
+            where.append('path>=? AND path<?')
+            args.extend((prefix, folder+'0'))
+        if extension:
+            where.append('ext=?')
+            args.append(extension)
+        for term in words(text):
+            where.append('instr(folded,?)>0')
+            args.append(term)
+        sql = ('SELECT DISTINCT CASE WHEN instr(substr(path,?), \'/\')>0 '
+               'THEN substr(path,1,?+instr(substr(path,?), \'/\')-1)||\'/\' '
+               'ELSE path END AS child FROM files')
+        if where:
+            sql += ' WHERE '+ ' AND '.join(where)
+        sql += ' ORDER BY child LIMIT ? OFFSET ?'
+        rows = self.catalog.db.execute(sql, (len(prefix)+1,len(prefix),len(prefix)+1,*args,PAGE_SIZE+1,offset)).fetchall()
+        result = []
+        for (path,) in rows[:PAGE_SIZE]:
+            if path.endswith('/'):
+                path = path[:-1]
+                result.append(dict(kind='folder', path=path, name=PurePosixPath(path).name))
+            else:
+                result.append(self.resource_row(path))
+        return result, len(rows)>PAGE_SIZE
+
+    def detail(self, row):
+        if row['kind'] not in ('resource', 'costume'):
+            return {}
+        entry, _ = self.catalog.resolve(row['path'])
+        return self.catalog.inspect(entry) if entry is not None else {'status': 'not indexed'}
+
+    def review(self, row, *, shop=False, related=True, animations=False, variant='', **kwargs):
+        kind = row['kind']
+        if kind == 'folder':
+            raise ValueError('Open the folder and choose a resource first')
+        if kind == 'costume':
+            gears = row.get('shop_gears' if shop else 'main_gears', [])
+            if not gears:
+                raise ValueError('No decoded gear references for this selection; browse the raw resources instead')
+            keys = [row['path'], *gears]
+            # Gear traversal is essential even if optional folder discovery is off.
+            plan = self.catalog.plan(keys, related=True, animations=animations, **kwargs)
+            models = [r['path'] for r in plan['rows'] if suffix(r['path'])=='.mmb']
+            # Graph candidates may include alternate rigs. Only preselect an
+            # unambiguous main family; shop variants require explicit choice
+            # unless exactly one model is referenced.
+            preferred = []
+            if len(models)==1:
+                preferred = models
+            elif not shop:
+                roots = {character_root(p) for p in models}
+                if len(roots)==1 and None not in roots:
+                    preferred = preferred_models(next(iter(roots)), models)
+        elif kind == 'character':
+            keys = [variant] if variant in row['paths'] else preferred_models(row['root'],row['paths'])
+            if not keys:
+                raise ValueError('Choose a model variant explicitly')
+            plan = self.catalog.plan(keys, related=related, animations=animations, **kwargs)
+            preferred = keys
+        else:
+            keys = [row['path']]
+            plan = self.catalog.plan(keys, related=related, animations=animations, **kwargs)
+            preferred = keys if suffix(row['path'])=='.mmb' else []
+        selected = set(preferred)
+        checked = [r['path'] for r in plan['rows'] if r['status']=='ready' and
+                   (suffix(r['path']) not in MODEL_EXTS or r['path'] in selected or r['path'] in keys)]
+        plan['preferred_models'] = preferred
+        plan['default_checked'] = checked
+        return plan
+
+    def extract(self, plan, chosen, cache, *, database=False, **kwargs):
+        # A cache directory is scoped by original TOC identity, not game name.
+        output = Path(cache).expanduser().resolve()/self.fingerprint
+        return self.catalog.extract(plan, chosen, output, database=database, **kwargs)
