@@ -419,6 +419,8 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
     target_name: StringProperty(name='Target armature')
     start: FloatProperty(name='Start frame',default=1.)
     activate: BoolProperty(name='Activate Action',default=True)
+    costume_projection: BoolProperty(name='Shared costume bones',description='Verify the explicit animation reference MMB before projecting shared tracks',default=False)
+    reference_path: StringProperty(name='Reference MMB (native path)')
 
     def invoke(self, context, event):
         if _plan is None:return {'CANCELLED'}
@@ -427,6 +429,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
         self.action=_plan.get('default_action','extract')
         rig=active_rig(context)
         self.target_name=rig.name if rig is not None else ''
+        self.reference_path=_session.suggest_animation_reference(character_hint(rig))
         return context.window_manager.invoke_props_dialog(self,width=900,confirm_text='Execute')
 
     def draw(self,context):
@@ -446,6 +449,10 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
             layout.label(text='Import uses the active .anim row, not all checked files.')
             layout.prop_search(self,'target_name',context.scene,'objects')
             layout.prop(self,'start');layout.prop(self,'activate')
+            layout.prop(self,'costume_projection')
+            if self.costume_projection:
+                layout.prop(self,'reference_path')
+                layout.label(text='Verify the suggested base model is the animation source; unmatched controls stay at defaults.')
             target=context.view_layer.objects.get(self.target_name)
             if target is None or target.type!='ARMATURE' or 'source_control_count' not in target:
                 layout.label(text='Choose a Source pose armature; neutral-bind rigs need reimport.',icon='ERROR')
@@ -481,9 +488,13 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                     raise ValueError('Select one ANIM clip in the review list')
                 target=context.view_layer.objects.get(self.target_name)
                 _,bones,_,_=rig_controls(target)
-                info=_session.animation_info(chosen[0],bones)
-                if not info['compatible']:
-                    raise ValueError(f"Incompatible animation: {len(info['extra_source'])} extra source bones, {len(info['parent_conflicts'])} parent conflicts; choose another rig or clip")
+                reference=None
+                if self.costume_projection:
+                    if not self.reference_path:raise ValueError('Choose the native animation reference MMB path')
+                    reference=_session.animation_reference(self.reference_path)
+                info=_session.animation_info(chosen[0],bones,reference_model=reference)
+                if reference is None and not info['compatible']:
+                    raise ValueError(f"Incompatible animation: {len(info['extra_source'])} extra source bones, {len(info['parent_conflicts'])} parent conflicts; choose another rig or explicitly enable Shared costume bones")
             cache=Path(bpy.path.abspath(s.cache))
             manifest,report=_session.extract(_plan,chosen,cache,database=self.action=='inspect')
             root=report.parent
@@ -503,9 +514,9 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                 self.report({'INFO'},'Source record: '+txt.name)
             elif self.action=='animation':
                 path=safe_output(root,successes[chosen[0]]['output'])
-                action=import_action(context,target,path,start=self.start,activate=self.activate)
+                action=import_action(context,target,path,start=self.start,activate=self.activate,reference_model=reference)
                 action['source_resource_path']=chosen[0]
-                self.report({'INFO'},f'Imported {action.name}: {action["source_samples"]} samples')
+                self.report({'INFO'},f'Imported {action.name}: {action["source_samples"]} samples; {action["source_missing_controls"]} controls at defaults')
             elif self.action=='import':
                 from .blender import import_models
                 paths=[safe_output(root,successes[p]['output']) for p in models]

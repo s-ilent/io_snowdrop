@@ -28,13 +28,48 @@ def default_trs(raw):
     return rotation_quaternion(r),m[:3,3],s
 
 
+def costume_projection(clip, bones, reference_bones):
+    """Project only exact shared names, parents and compatible reference locals.
+
+    The explicit reference MMB must contain the clip hierarchy. Different leaf
+    rest transforms stay at target defaults; differing parent transforms require
+    actual retargeting and are rejected. No name aliases or implicit reparenting.
+    """
+    from types import SimpleNamespace
+    reference = SimpleNamespace(names=tuple(b.name for b in reference_bones),
+                                parents=tuple(b.parent for b in reference_bones))
+    require(inspect_binding(clip,reference_bones).compatible,
+            'clip does not bind to the selected reference model')
+    comparison=inspect_binding(reference,bones)
+    require(not comparison.parent_conflicts,'costume reference parent conflicts')
+    parents={b.parent for b in bones if b.parent>=0}
+    excluded=set()
+    for i,j in enumerate(comparison.source_to_target):
+        if j is None:continue
+        if np.max(np.abs(matrix(reference_bones[i].matrix)-matrix(bones[j].matrix)))>1e-5:
+            require(j not in parents,'costume reference differs at non-leaf bone: '+bones[j].name)
+            excluded.add(j)
+    binding=inspect_binding(clip,bones)
+    require(not binding.parent_conflicts,'costume clip parent conflicts')
+    mapping=tuple(j if j not in excluded else None for j in binding.source_to_target)
+    require(any(j is not None for j in mapping),'no compatible shared animation bones')
+    return mapping,tuple(bones[j].name for j in sorted(excluded))
+
+
 class ActionPlan:
-    def __init__(self,clip,bones,rests,raw_axes=False, *, legacy_axes=False):
+    def __init__(self,clip,bones,rests,raw_axes=False, *, legacy_axes=False, reference_bones=None):
         self.acl=open_clip(clip);self.binding=inspect_binding(clip,bones)
-        require(self.binding.compatible,'incompatible animation skeleton: '+str((self.binding.extra_source,self.binding.parent_conflicts)))
+        self.excluded_reference=()
+        if reference_bones is None:
+            require(self.binding.compatible,'incompatible animation skeleton: '+str((self.binding.extra_source,self.binding.parent_conflicts)))
+            mapping=self.binding.source_to_target
+        else:
+            mapping,self.excluded_reference=costume_projection(clip,bones,reference_bones)
+        mapped=set(mapping)
+        self.defaulted_target=tuple(b.name for i,b in enumerate(bones) if i not in mapped)
         require(len(rests)==len(bones),'rest count mismatch')
         self.defaults=[default_trs(b.matrix) for b in bones]
-        self.lookup={j:i for i,j in enumerate(self.binding.source_to_target)}
+        self.lookup={j:i for i,j in enumerate(mapping) if j is not None}
         self.raw_axes=raw_axes;self.k=[]
         self.axis=np.array(axis_matrix(raw_axes,legacy_axes))
         self.det=axis_determinant(raw_axes,legacy_axes)

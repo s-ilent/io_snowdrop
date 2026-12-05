@@ -2,12 +2,13 @@
 from pathlib import Path
 from types import SimpleNamespace
 import hashlib
+import json
 import math
 import numpy as np
 import bpy
 from bpy.props import BoolProperty, FloatProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
-from .mmb24 import require
+from .mmb24 import require, headers
 from .anim_container import parse
 from .action_plan import ActionPlan
 from .coordinates import axis_matrix, axis_convention, rig_uses_legacy_axes
@@ -34,11 +35,15 @@ def rig_controls(rig):
     return controls,bones,rests,raw_axes
 
 
-def import_action(context,rig,path, *, start=1.,activate=True):
+def import_action(context,rig,path, *, start=1.,activate=True,reference_model=None):
     path=Path(path);raw=path.read_bytes();clip=parse(raw)
     controls,bones,rests,raw_axes=rig_controls(rig)
     legacy_axes=rig_uses_legacy_axes(rig)
-    plan=ActionPlan(clip,bones,rests,raw_axes,legacy_axes=legacy_axes)
+    reference_bones=None
+    if reference_model is not None:
+        reference_path,reference_raw=reference_model
+        reference_bones,_,_=headers(reference_raw)
+    plan=ActionPlan(clip,bones,rests,raw_axes,legacy_axes=legacy_axes,reference_bones=reference_bones)
     fps=context.scene.render.fps/context.scene.render.fps_base
     times,data=plan.bake(fps,start)
     ad=rig.animation_data
@@ -72,7 +77,15 @@ def import_action(context,rig,path, *, start=1.,activate=True):
         action['source_axis_convention']=axis_convention(raw_axes,legacy_axes)
         action['source_rate']=clip.rate;action['source_samples']=clip.frames
         action['source_duration']=clip.duration;action['source_scene_fps']=fps
-        action['source_missing_controls']=len(plan.binding.missing_target)
+        used_clip=set(plan.lookup.values())
+        action['source_missing_controls']=len(plan.defaulted_target)
+        action['source_binding_mode']='costume_projection' if reference_model is not None else 'strict'
+        action['source_defaulted_controls']=json.dumps(plan.defaulted_target)
+        action['source_ignored_clip_controls']=json.dumps([name for i,name in enumerate(clip.names) if i not in used_clip])
+        if reference_model is not None:
+            action['source_reference_model']=str(reference_path)
+            action['source_reference_model_sha256']=hashlib.sha256(reference_raw).hexdigest()
+            action['source_reference_excluded_controls']=json.dumps(plan.excluded_reference)
         action['source_root_motion']='Retained in source root channels; not extracted'
         action['source_interpolation']='Linear baked channel curves; native ACL subframe parity unverified'
         from .blender_animation_source import import_animation_source
@@ -96,12 +109,28 @@ class IMPORT_SCENE_OT_snowdrop_action(bpy.types.Operator,ImportHelper):
     filename_ext='.anim';filter_glob:StringProperty(default='*.anim',options={'HIDDEN'})
     start:FloatProperty(name='Start frame',default=1.)
     activate:BoolProperty(name='Activate Action',default=True)
+    costume_projection:BoolProperty(name='Shared costume bones',description='Explicit reference MMB required; no automatic retargeting',default=False)
+    reference_model:StringProperty(name='Animation reference MMB',subtype='FILE_PATH')
+
+    def draw(self,context):
+        self.layout.prop(self,'start')
+        self.layout.prop(self,'activate')
+        self.layout.prop(self,'costume_projection')
+        if self.costume_projection:
+            self.layout.prop(self,'reference_model')
+            self.layout.label(text='Differing leaf controls retain their target defaults.')
     @classmethod
     def poll(cls,context):
         obj=context.active_object
         return obj is not None and obj.type=='ARMATURE' and 'source_control_count' in obj
     def execute(self,context):
-        try:action=import_action(context,context.active_object,self.filepath,start=self.start,activate=self.activate)
+        try:
+            reference=None
+            if self.costume_projection:
+                require(bool(self.reference_model),'Choose the source animation reference MMB')
+                path=Path(bpy.path.abspath(self.reference_model))
+                reference=(str(path),path.read_bytes())
+            action=import_action(context,context.active_object,self.filepath,start=self.start,activate=self.activate,reference_model=reference)
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         self.report({'INFO'},f'Imported {action.name}: {action["source_samples"]} samples')
         return {'FINISHED'}

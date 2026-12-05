@@ -91,7 +91,24 @@ class BrowserSession:
         entry, _ = self.catalog.resolve(row['path'])
         return self.catalog.inspect(entry) if entry is not None else {'status': 'not indexed'}
 
-    def animation_info(self, path, bones=None):
+    def suggest_animation_reference(self, family):
+        """A unique conventional base-model filename is only a suggestion."""
+        if not family:return ''
+        tail='/chr_'+family.casefold().replace(' ','_')+'_01_rig_realtime.mmb'
+        rows=self.catalog.db.execute("SELECT path FROM files WHERE ext='.mmb' AND substr(folded,-?)=? LIMIT 2",(len(tail),tail)).fetchall()
+        return rows[0][0] if len(rows)==1 else ''
+
+    def animation_reference(self, path):
+        entry,_=self.catalog.resolve(path)
+        if entry is None or suffix(entry.path)!='.mmb':
+            raise ValueError('Choose an indexed reference MMB path')
+        self.catalog.parts.clear()
+        detail=self.catalog.inspect(entry)
+        if detail['status']!='ready':
+            raise ValueError('Reference model: '+detail.get('diagnostic',detail['status']))
+        return entry.path,self.catalog.read(entry)
+
+    def animation_info(self, path, bones=None, reference_model=None):
         """Read one selected clip, never scan or decode the entire clip catalogue."""
         from .anim_container import parse, inspect_binding
         entry, _ = self.catalog.resolve(path)
@@ -109,6 +126,12 @@ class BrowserSession:
             binding = inspect_binding(clip,bones)
             info.update(compatible=binding.compatible, extra_source=binding.extra_source,
                         missing_target=binding.missing_target, parent_conflicts=binding.parent_conflicts)
+            if reference_model is not None:
+                from .action_plan import costume_projection
+                from .mmb24 import headers
+                reference_bones,_,_=headers(reference_model[1])
+                mapping,excluded=costume_projection(clip,bones,reference_bones)
+                info.update(projected_controls=sum(j is not None for j in mapping),excluded_reference=excluded)
         return info
 
     def review(self, row, *, shop=False, related=True, animations=False, variant='', **kwargs):
