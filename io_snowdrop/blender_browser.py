@@ -1,7 +1,5 @@
 """Native Blender import dialog. All Blender API calls stay on the main thread."""
 from pathlib import Path, PurePosixPath
-import re
-
 import bpy
 from bpy.props import (BoolProperty, CollectionProperty, EnumProperty,
                        FloatProperty, IntProperty, PointerProperty, StringProperty)
@@ -65,17 +63,15 @@ def active_rig(context):
 
 
 def character_hint(rig):
-    # Filename-derived search suggestion, never proof of compatible animation.
-    if rig is None:
-        return ''
-    families=set()
-    for child in rig.children:
-        path=str(child.get('source_path','')).replace(chr(92),'/')
-        stem=PurePosixPath(path).stem
-        match=re.match(r'^chr_(?:her_)?(.+?)_[0-9]+(?:_|$)',stem,re.IGNORECASE)
-        if match:
-            families.add(match.group(1).replace('_',' '))
-    return next(iter(families)) if len(families)==1 else ''
+    from .animation_reference import character_family
+    from .blender_action import rig_source_paths
+    return character_family(rig_source_paths(rig)).replace('_',' ') if rig is not None else ''
+
+
+def automatic_animation_reference(rig):
+    if _session is None:return None
+    path=_session.suggest_animation_reference(character_hint(rig))
+    return _session.animation_reference(path) if path else None
 
 
 def animation_details(path, context):
@@ -92,8 +88,14 @@ def animation_details(path, context):
     lines.append(f"{info['frames']} samples · {info['rate']:g} Hz · {info['duration']:.3f} s")
     lines.append(f"{info['bones']} source bones")
     if bones is not None:
-        lines.append('Skeleton compatible' if info['compatible'] else
-                     f"Incompatible: {len(info['extra_source'])} extra bones, {len(info['parent_conflicts'])} parent conflicts")
+        if info['compatible']:
+            lines.append('Direct skeleton binding')
+        elif info['parent_conflicts']:
+            lines.append(f"Incompatible: {len(info['parent_conflicts'])} parent conflicts")
+        else:
+            lines.append(f"{len(info['extra_source'])} extra source bones; reference-checked binding required")
+            hint=_session.suggest_animation_reference(character_hint(rig))
+            lines.append('Automatic reference candidate found; verified during import.' if hint else 'Reference override may be needed.')
         if info['missing_target']:
             lines.append(f"{len(info['missing_target'])} target bones use defaults")
     elif rig is not None and 'source_control_count' not in rig:
@@ -419,8 +421,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
     target_name: StringProperty(name='Target armature')
     start: FloatProperty(name='Start frame',default=1.)
     activate: BoolProperty(name='Activate Action',default=True)
-    costume_projection: BoolProperty(name='Shared costume bones',description='Verify the explicit animation reference MMB before projecting shared tracks',default=False)
-    reference_path: StringProperty(name='Reference MMB (native path)')
+    reference_path: StringProperty(name='Reference override (native MMB path)',description='Only used if direct binding fails; blank resolves the base model automatically')
 
     def invoke(self, context, event):
         if _plan is None:return {'CANCELLED'}
@@ -429,7 +430,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
         self.action=_plan.get('default_action','extract')
         rig=active_rig(context)
         self.target_name=rig.name if rig is not None else ''
-        self.reference_path=_session.suggest_animation_reference(character_hint(rig))
+        self.reference_path=''
         return context.window_manager.invoke_props_dialog(self,width=900,confirm_text='Execute')
 
     def draw(self,context):
@@ -449,11 +450,12 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
             layout.label(text='Import uses the active .anim row, not all checked files.')
             layout.prop_search(self,'target_name',context.scene,'objects')
             layout.prop(self,'start');layout.prop(self,'activate')
-            layout.prop(self,'costume_projection')
-            if self.costume_projection:
-                layout.prop(self,'reference_path')
-                layout.label(text='Verify the suggested base model is the animation source; unmatched controls stay at defaults.')
+            layout.label(text='Direct or reference-checked costume binding is automatic.')
+            layout.prop(self,'reference_path')
             target=context.view_layer.objects.get(self.target_name)
+            if target is not None and target.type=='ARMATURE' and not self.reference_path:
+                hint=_session.suggest_animation_reference(character_hint(target))
+                if hint:layout.label(text='Base reference candidate: '+PurePosixPath(hint).name)
             if target is None or target.type!='ARMATURE' or 'source_control_count' not in target:
                 layout.label(text='Choose a Source pose armature; neutral-bind rigs need reimport.',icon='ERROR')
         if self.action=='import':
@@ -487,14 +489,11 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                 if len(chosen)!=1 or suffix(chosen[0])!='.anim':
                     raise ValueError('Select one ANIM clip in the review list')
                 target=context.view_layer.objects.get(self.target_name)
-                _,bones,_,_=rig_controls(target)
-                reference=None
-                if self.costume_projection:
-                    if not self.reference_path:raise ValueError('Choose the native animation reference MMB path')
-                    reference=_session.animation_reference(self.reference_path)
-                info=_session.animation_info(chosen[0],bones,reference_model=reference)
-                if reference is None and not info['compatible']:
-                    raise ValueError(f"Incompatible animation: {len(info['extra_source'])} extra source bones, {len(info['parent_conflicts'])} parent conflicts; choose another rig or explicitly enable Shared costume bones")
+                rig_controls(target)
+                def resolve_reference():
+                    if self.reference_path:
+                        return _session.animation_reference(self.reference_path)
+                    return automatic_animation_reference(target)
             cache=Path(bpy.path.abspath(s.cache))
             manifest,report=_session.extract(_plan,chosen,cache,database=self.action=='inspect')
             root=report.parent
@@ -514,7 +513,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                 self.report({'INFO'},'Source record: '+txt.name)
             elif self.action=='animation':
                 path=safe_output(root,successes[chosen[0]]['output'])
-                action=import_action(context,target,path,start=self.start,activate=self.activate,reference_model=reference)
+                action=import_action(context,target,path,start=self.start,activate=self.activate,reference_resolver=resolve_reference)
                 action['source_resource_path']=chosen[0]
                 self.report({'INFO'},f'Imported {action.name}: {action["source_samples"]} samples; {action["source_missing_controls"]} controls at defaults')
             elif self.action=='import':

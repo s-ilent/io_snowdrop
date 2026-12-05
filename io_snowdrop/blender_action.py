@@ -8,7 +8,8 @@ import numpy as np
 import bpy
 from bpy.props import BoolProperty, FloatProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
-from .mmb24 import require, headers
+from .mmb24 import require
+from .animation_reference import choose_reference, local_reference
 from .anim_container import parse
 from .action_plan import ActionPlan
 from .coordinates import axis_matrix, axis_convention, rig_uses_legacy_axes
@@ -35,14 +36,31 @@ def rig_controls(rig):
     return controls,bones,rests,raw_axes
 
 
-def import_action(context,rig,path, *, start=1.,activate=True,reference_model=None):
+def rig_source_paths(rig):
+    return [bpy.path.abspath(str(child['source_path'])) for child in rig.children
+            if child.get('source_path')]
+
+
+def automatic_reference(rig,path):
+    reference=local_reference(rig_source_paths(rig),path)
+    if reference is not None:return reference
+    # Reuse an already-open archive session, if present. Never open a new archive
+    # or search arbitrary directories as a side effect of importing a clip.
+    from .blender_browser import automatic_animation_reference
+    return automatic_animation_reference(rig)
+
+
+def import_action(context,rig,path, *, start=1.,activate=True,reference_model=None,reference_resolver=None):
     path=Path(path);raw=path.read_bytes();clip=parse(raw)
     controls,bones,rests,raw_axes=rig_controls(rig)
     legacy_axes=rig_uses_legacy_axes(rig)
-    reference_bones=None
+    def resolve():
+        if reference_model is not None:return reference_model
+        if reference_resolver is not None:return reference_resolver()
+        return automatic_reference(rig,path)
+    reference_model,reference_bones=choose_reference(clip,bones,resolve)
     if reference_model is not None:
         reference_path,reference_raw=reference_model
-        reference_bones,_,_=headers(reference_raw)
     plan=ActionPlan(clip,bones,rests,raw_axes,legacy_axes=legacy_axes,reference_bones=reference_bones)
     fps=context.scene.render.fps/context.scene.render.fps_base
     times,data=plan.bake(fps,start)
@@ -109,28 +127,25 @@ class IMPORT_SCENE_OT_snowdrop_action(bpy.types.Operator,ImportHelper):
     filename_ext='.anim';filter_glob:StringProperty(default='*.anim',options={'HIDDEN'})
     start:FloatProperty(name='Start frame',default=1.)
     activate:BoolProperty(name='Activate Action',default=True)
-    costume_projection:BoolProperty(name='Shared costume bones',description='Explicit reference MMB required; no automatic retargeting',default=False)
-    reference_model:StringProperty(name='Animation reference MMB',subtype='FILE_PATH')
+    reference_model:StringProperty(name='Reference MMB override (optional)',description='Only used when direct binding fails; leave blank for automatic lookup',subtype='FILE_PATH')
 
     def draw(self,context):
         self.layout.prop(self,'start')
         self.layout.prop(self,'activate')
-        self.layout.prop(self,'costume_projection')
-        if self.costume_projection:
-            self.layout.prop(self,'reference_model')
-            self.layout.label(text='Differing leaf controls retain their target defaults.')
+        self.layout.label(text='Direct or reference-checked costume binding is automatic.')
+        self.layout.prop(self,'reference_model')
     @classmethod
     def poll(cls,context):
         obj=context.active_object
         return obj is not None and obj.type=='ARMATURE' and 'source_control_count' in obj
     def execute(self,context):
         try:
-            reference=None
-            if self.costume_projection:
-                require(bool(self.reference_model),'Choose the source animation reference MMB')
-                path=Path(bpy.path.abspath(self.reference_model))
-                reference=(str(path),path.read_bytes())
-            action=import_action(context,context.active_object,self.filepath,start=self.start,activate=self.activate,reference_model=reference)
+            def resolve():
+                if self.reference_model:
+                    path=Path(bpy.path.abspath(self.reference_model))
+                    return str(path),path.read_bytes()
+                return automatic_reference(context.active_object,self.filepath)
+            action=import_action(context,context.active_object,self.filepath,start=self.start,activate=self.activate,reference_resolver=resolve)
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
-        self.report({'INFO'},f'Imported {action.name}: {action["source_samples"]} samples')
+        self.report({'INFO'},f'Imported {action.name}: {action["source_samples"]} samples; {action["source_missing_controls"]} controls at defaults')
         return {'FINISHED'}
