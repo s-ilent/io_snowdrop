@@ -66,7 +66,9 @@ class Decoder:
                     import zstandard
                     self.impl=zstandard.ZstdDecompressor()
                 except ImportError:
-                    self.impl=Zstd()
+                    try:self.impl=Zstd()
+                    except ExtractError as exc:
+                        raise ExtractError('Zstandard backend unavailable. Install the matching wheel-backed Blender extension or use a Python environment with zstandard/libzstd.') from exc
         if self.stdlib is not None:
             try:
                 decoder=self.stdlib.ZstdDecompressor()

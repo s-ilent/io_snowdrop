@@ -24,6 +24,24 @@ def selected(s):
     return _rows[s.index] if 0 <= s.index < len(_rows) else None
 
 
+def open_dialog(context, name):
+    # Finish the current file-selector/confirmation operator before opening
+    # another dialog. The child owns its own modal handler.
+    window = context.window
+    def invoke():
+        if _session is None or window is None:
+            return None
+        try:
+            if window in bpy.context.window_manager.windows:
+                with bpy.context.temp_override(window=window):
+                    getattr(bpy.ops.snowdrop,name)('INVOKE_DEFAULT')
+        except (ReferenceError,RuntimeError):
+            pass
+        return None
+    bpy.app.timers.register(invoke,first_interval=0.0)
+    return {'FINISHED'}
+
+
 def selection_changed(s, context):
     if _updating or _session is None:
         return
@@ -127,7 +145,7 @@ class SNOWDROP_PG_browser_state(bpy.types.PropertyGroup):
 
 
 class SNOWDROP_UL_browser(bpy.types.UIList):
-    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index=0, flt_flag=0):
         row = layout.row(align=True)
         row.label(text=item.label, icon='FILE_FOLDER' if item.kind=='folder' else 'FILE')
         if item.kind=='resource':
@@ -135,12 +153,21 @@ class SNOWDROP_UL_browser(bpy.types.UIList):
 
 
 class SNOWDROP_UL_plan(bpy.types.UIList):
-    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index=0, flt_flag=0):
         row=layout.row(align=True)
         check=row.row(align=True);check.enabled=item.available
         check.prop(item,'checked',text='')
         row.label(text=item.label)
         row.label(text=item.status)
+
+
+class SNOWDROP_OT_browser_copy_path(bpy.types.Operator):
+    bl_idname='snowdrop.browser_copy_path'
+    bl_label='Copy native resource path'
+    path: StringProperty()
+    def execute(self, context):
+        context.window_manager.clipboard=self.path
+        return {'FINISHED'}
 
 
 class SNOWDROP_OT_browser_page(bpy.types.Operator):
@@ -174,7 +201,7 @@ class SNOWDROP_OT_browser_open(bpy.types.Operator, ImportHelper):
 
     def invoke(self, context, event):
         if _session is not None and not self.change_archive:
-            return bpy.ops.snowdrop.browser_dialog('INVOKE_DEFAULT')
+            return open_dialog(context,'browser_dialog')
         return ImportHelper.invoke(self,context,event)
 
     def execute(self, context):
@@ -196,7 +223,7 @@ class SNOWDROP_OT_browser_open(bpy.types.Operator, ImportHelper):
         s.folder='';s.query='';s.view='costumes';s.page=0
         if not s.cache:
             s.cache=bpy.utils.user_resource('DATAFILES',path='snowdrop/cache',create=True)
-        return bpy.ops.snowdrop.browser_dialog('INVOKE_DEFAULT')
+        return open_dialog(context,'browser_dialog')
 
 
 class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
@@ -211,6 +238,8 @@ class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
 
     def draw(self, context):
         s=state(context);layout=self.layout
+        if _session is None:
+            layout.label(text='No archive loaded');return
         row=layout.row()
         row.label(text=str(_session.catalog.toc),icon='FILE_FOLDER')
         op=row.operator('snowdrop.browser_open',text='Change archive')
@@ -232,8 +261,8 @@ class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
         if row_data is not None:
             right.label(text=row_data['name'])
             right.label(text='Native path:')
-            # A read-only text field allows exact copying.
-            right.prop(s.items[s.index],'path',text='')
+            right.label(text=row_data['path'])
+            right.operator('snowdrop.browser_copy_path',text='Copy native path',icon='COPYDOWN').path=row_data['path']
             for line in s.details.splitlines():
                 right.label(text=line)
             if row_data['kind']=='costume':
@@ -256,7 +285,7 @@ class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
             self.report({'ERROR'},'Select an indexed resource');return {'CANCELLED'}
         if row['kind']=='folder':
             s.folder=row['path'];s.view='folders';s.query='';s.page=0
-            return bpy.ops.snowdrop.browser_dialog('INVOKE_DEFAULT')
+            return open_dialog(context,'browser_dialog')
         try:
             _plan=_session.review(row,shop=s.shop,related=s.related,animations=s.animations,variant=s.variant)
         except Exception as exc:
@@ -269,7 +298,7 @@ class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
             item.available=r['status']=='ready';item.status=r['status']
             item.checked=item.path in defaults
         s.plan_index=0
-        return bpy.ops.snowdrop.browser_review('INVOKE_DEFAULT')
+        return open_dialog(context,'browser_review')
 
 
 class SNOWDROP_OT_browser_review(bpy.types.Operator):
@@ -291,10 +320,14 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
 
     def draw(self,context):
         s=state(context);layout=self.layout
+        if _plan is None:
+            layout.label(text='No current plan');return
         layout.prop(self,'action',expand=True)
         layout.template_list('SNOWDROP_UL_plan','plan',s,'planned',s,'plan_index',rows=13)
         if 0<=s.plan_index<len(s.planned):
-            layout.prop(s.planned[s.plan_index],'path',text='Active path')
+            active=s.planned[s.plan_index].path
+            layout.label(text=active)
+            layout.operator('snowdrop.browser_copy_path',text='Copy active path',icon='COPYDOWN').path=active
         layout.label(text=f'{sum(r.checked and r.available for r in s.planned)} checked / {len(s.planned)} planned')
         if self.action=='inspect':
             layout.label(text='Inspect uses the active row, not all checked files.')
@@ -363,7 +396,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
 
 
 CLASSES=(SNOWDROP_PG_browser_item,SNOWDROP_PG_browser_state,SNOWDROP_UL_browser,SNOWDROP_UL_plan,
-         SNOWDROP_OT_browser_page,SNOWDROP_OT_browser_up,SNOWDROP_OT_browser_open,
+         SNOWDROP_OT_browser_copy_path,SNOWDROP_OT_browser_page,SNOWDROP_OT_browser_up,SNOWDROP_OT_browser_open,
          SNOWDROP_OT_browser_dialog,SNOWDROP_OT_browser_review)
 
 

@@ -51,3 +51,7 @@ Keep original assets outside the repository. Run the existing lightweight standa
 Preserve source data before conversion. Keep the master .blend and extracted inputs; FBX is an interchange format, not an authoritative source archive.
 
 Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive references. The modern importer is independently implemented.
+
+## Experimental Blender archive browser
+
+The new **File > Import > Snowdrop Asset Browser (SDF)** dialog uses the same backend as the standalone extractor. It needs a Zstandard decoder inside Blender. A local Windows x64 / Blender 4.5 extension build helper is documented in [the browser guide](docs/BLENDER_BROWSER.md). This prototype is not yet native-tested; ordinary extracted-file import and the standalone extractor remain available.

@@ -68,3 +68,16 @@ Catalog.costumes exposes an optional named view using English localization where
 ## First implementation
 
 File > Import > Snowdrop Asset Browser (SDF) opens a TOC selector on the first run, then a wide native dialog. Views: Costumes, Model groups, Maps, Folders, All resources. Search and extension filters, 100-row pages, exact native path and archive details. Open a folder via the confirmation button; go up or edit the folder path. Model groups with ambiguous main names can be browsed in Folders or given an exact model path. Review is a separate native dialog with available-resource checkboxes; graph candidates do not automatically include all model variants. Import uses existing MMB conversion; Extract writes ordinary files; Inspect active resource writes the existing source database reference Text. Cache is fingerprint-scoped under a user-selected directory. No automatic graph-to-material association, thumbnails, drag-and-drop or dockable editor. Initial catalogue indexing, search, planning and extraction are synchronous; large archives may block Blender temporarily. No Qt or Pillow requirement for DDS export. Requires a working Zstandard backend (compatible wheel, built-in module or libzstd). No automatic dependency install. Source addon and standalone CLI wrappers share the same implementation. Native UI and current checkout remain untested; do not claim ready-to-distribute Windows acceptance.
+
+### Local Windows package
+
+For Blender 4.5 on Windows x64 (CPython 3.11), obtain a compatible Zstandard wheel explicitly and build a local extension ZIP:
+
+```powershell
+py -3 -m pip download --only-binary=:all: --no-deps --platform win_amd64 --python-version 311 --implementation cp --abi cp311 zstandard -d wheels
+py -3 build_browser_addon.py wheels/zstandard-<version>-cp311-cp311-win_amd64.whl
+```
+
+Use the actual downloaded filename. Install snowdrop-browser-win64.zip from Disk as a Blender extension. Remove/disable any previous legacy copy to avoid duplicate registrations. The helper packages the addon root, manifest and supplied wheel; it does not install Python packages, access the network, bundle game data or overwrite an existing output ZIP. This build target is limited to Blender 4.5 Windows x64; other Blender Python versions/platforms need matching wheels and package metadata. [Official Blender wheel packaging documentation](https://docs.blender.org/manual/en/4.5/advanced/extensions/python_wheels.html). Native install and runtime acceptance remain outstanding; the wheel itself is not committed.
+
+First local check: load the existing game TOC, search Classic Rayman, review the main gear candidates, check the intended MMB and textures only, import; repeat via raw resource search; inspect a small source record; navigate an authored map folder. Check that cancel/close, re-open and disabling the addon do not leave unexpected modal dialogs or stale session state. Do not grow a synthetic fixture matrix.
