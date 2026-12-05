@@ -31,4 +31,4 @@ with ResourceDatabase("snowdrop-resources.sqlite3", readonly=True) as db:
 
 A writer can use `put(path, raw, kind="source", options={})`; source bytes are committed first, and the decoder view second. Explicit dataset identity is required for a new store. Different decode options can coexist, e.g. selected MMB LOD. Schema version is 1; no migrations yet. SQLite and zlib are standard Python libraries. No graph execution.
 
-Scope: selected resource database, not a persistent full million-entry TOC cache or all-resource import. No native visual conversion directly from SQLite yet, no schema-driven UI browser inside Blender, and no automatic reconstruction of missing textures. New Qt and Blender adapters require local native acceptance.
+Scope: selected resource database, not a persistent full million-entry TOC cache or all-resource import. No native visual conversion directly from SQLite yet, no schema-driven UI browser inside Blender, and no automatic reconstruction of missing textures. Blender source-record import passed at v0.49; see [native report](../research/local_validation_v049.md). Later revisions have not received a comprehensive native gate.

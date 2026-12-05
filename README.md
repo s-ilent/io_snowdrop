@@ -1,58 +1,53 @@
-# Snowdrop Blender Tools — v0.50.1 (experimental)
+# Snowdrop Blender Tools — v0.50.1
 
-A source-driven character importer for the observed modern Snowdrop MMB22–24 formats, developed against Rayman Legend Untold. The addon imports extracted assets; no game assets are distributed.
+Experimental source-driven Blender importer and standalone SDF resource browser, developed against Rayman Legends Retold (also called Rayman Legend Untold in earlier research). No game assets are distributed.
 
-## Install and use
+## Install and update
 
-- Zip `io_snowdrop/` (including its `profiles/` directory) at the archive root; install from Disk in Blender 4.5+ and enable.
-- File → Import → Snowdrop Character (.mmb). Select extracted model files; matching body and hair together make one shared rig. Logical LOD 0 selects the highest mapped detail.
-- Choose **Neutral bind** for the original editable bind rig, or **Source pose (experimental)** for affine skinning and animation. File → Import → Snowdrop Animation (.anim) requires a selected source-pose rig.
-- Supply a texture directory, or put the textures beside the model. Provide a **Native visuals graph** (.mcompoundnode) and adjacent matching .mshadergraph files to use native associations. Missing shader graphs are reported; source graph data is retained independently of conversion.
-- For the observed Rayman facial rig only, opt in to **Native facial drivers (experimental)** with morphs, native graph and source-pose rig. Driver conventions still require validation against the game.
+Requires Blender 4.5 or newer. Download the repository, zip the **io_snowdrop/** directory (including its profiles subdirectory) at the archive root, then install that ZIP using Blender's Install from Disk and enable Snowdrop Blender Tools. Restart Blender after updating.
 
-Without a native graph, the built-in legacy preview reproduces the previous Rayman fallback. It is a data file, not format logic. Disable **Legacy preview** for generic import, or supply an explicit custom JSON preview profile. Native graph imports do not automatically use the legacy profile; unmatched geometry is not silently hidden. Texture overrides can be supplied as `snowdrop_materials.json`.
+The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.1; there are not yet published release packages.
 
-## Documentation
+## Import a character
 
-- [Documentation index](docs/README.md) — where to find canonical descriptions and original evidence.
-- [Format reference](docs/FORMATS.md) — supported binary structures, evidence and unresolved fields.
-- [Architecture and extension contract](docs/ARCHITECTURE.md) — source documents, typed data, binding, conversion and preview policy.
-- [Extraction and local validation](docs/WORKFLOW.md) — preparation, Blender gates, FBX limitations.
-- [Implementation backlog](IMPLEMENTATION_BACKLOG.md) — tracked gaps and next tasks.
-- [Research history](research/) — detailed chronological measurements and hypotheses. Historical version statements describe their own baseline, not the current addon.
+1. On Windows, run `launch_extractor.cmd`. The launcher uses a private user-local Python environment and installs Qt Essentials and Pillow, plus a Zstandard wheel only on Python below 3.14. Python 3.14+ is preferred.
+2. Open the game's local `sdf.sdftoc` in the extractor. Browse/search characters, double-click the main character or choose an explicit model variant, review the related files and extract to a writable folder. Existing identical exports are verified and reused.
+3. In Blender, choose **File > Import > Snowdrop Character (.mmb)**. Select the main model and compatible hair/clothes files only. Do not combine unrelated costume-shop variants.
+4. Logical LOD 0 selects the highest mapped detail. Automatic rig mode and compatible skeleton subset merging are the default UI settings. Use explicit Neutral bind or Source pose when needed.
+5. Set the texture directory to the extracted character textures, and optionally supply the native visuals graph and extracted resource root. Generic material matching is incomplete. Disable Legacy preview for assets outside the original Rayman 01 profile.
 
-## Status
+[Extractor guide](docs/EXTRACTOR.md) · [Import and validation workflow](docs/WORKFLOW.md)
 
-Native v0.49 (46db5e6): neutral and affine Rayman, affine Teensie Ride, facial drivers, all five source save/reopen gates and the resource database record import pass. See the [v0.49 acceptance record](research/local_validation_v049.md). Source records are written in bounded JSON lines because Blender's text write degrades quadratically with line length; a single compact line stalled real character imports. The earlier v0.35 + fixes run passed neutral/affine Rayman, Teensie Ride and eight skeletal animation clips (503 samples, max vertex error 3.42e-5), and the [v0.42 record](research/local_validation_v042.md) covers that revision. No CI.
+## Capabilities and limits
 
-No CI. No game binaries committed. Preserve the original files and the master .blend; FBX is an interchange format, not the authoritative source archive.
+| Area | Current implementation |
+|---|---|
+| Meshes | Observed MMB22–24 layouts; static/rigid/skinned geometry, cloth geometry, float/quantized attributes, up to four color layers, selected LOD; MMB20 header and primary support with incomplete samples |
+| Rigs | Neutral bind and affine source pose, compatible subset remapping, per-bind deformation; not arbitrary retargeting |
+| Materials and morphs | Native graph-driven associations for observed routes, inline morphs, opt-in facial drivers; partial shader fidelity and automatic association |
+| Animations | Observed ANIM/ACL5 skeletal playback; source-only records and animation systems; not game state-machine execution |
+| Archives | WEST v43, raw and codec 19 chunks, observed STF2 DDS reconstruction, named character browsing and candidate dependencies |
+| Source inspection | MMB selected-LOD snapshots, ANIM, BV2 graph, Juice, animation systems, SANI and PHYS envelopes; persistent resource database |
+| Not supported | Earlier Rabbids MMB9–12/BVM conversion, full environment assembly, cloth simulation, full Havok decoding, arbitrary Snowdrop variants |
+
+Source inspection is distinct from native object conversion. The optional SQLite store retains original resource bytes and decoded records; the Blender database-record operator inspects them but does not yet convert models directly from the database.
+
+## Validation status
+
+The [v0.49 native acceptance report](research/local_validation_v049.md) records 185 standalone tests OK (one skipped), native mesh/rig/action/facial gates, five source save/reopen gates, database import and 139/139 headless extractions. It predates the v0.50 mesh expansion.
+
+Newer primary geometry research covers 569 available first-chunk headers, 3,925 available non-GPU primary records, and additional complete Barbara and Rayman 11 samples. A user reports successful Rayman 11 import after updating the addon (the old `invalid optional flag` error was fixed in v0.50.1). This is practical acceptance, not a complete latest-revision regression. MMB20 complete payloads and float-primary meshlet layouts remain unverified.
+
+Keep original assets outside the repository. Run the existing lightweight standalone suite and targeted Blender checks on local real assets when relevant code changes; see [workflow](docs/WORKFLOW.md). No mandatory exhaustive fixture matrix or generated game-data corpus.
+
+## Development
+
+- [Architecture and extension contract](docs/ARCHITECTURE.md)
+- [Format reference](docs/FORMATS.md)
+- [Resource database](docs/RESOURCE_DATABASE.md)
+- [Active backlog](IMPLEMENTATION_BACKLOG.md)
+- [Documentation index](docs/README.md) and [research history](research/)
+
+Preserve source data before conversion. Keep the master .blend and extracted inputs; FBX is an interchange format, not an authoritative source archive.
 
 Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; SnowplowCLI and Switch Toolbox for archive references. The modern importer is independently implemented.
-
-Selected-LOD MMB source snapshots are now written per input file, before deduplication or Blender transforms. All-LOD ingestion is explicitly deferred. Native save/reopen acceptance pending.
-
-Animation Source (.anim) imports exact original bytes and typed ANIM/ACL records without a rig; Action imports link a persistent source Text. Unsupported codecs are archived with diagnostic, not converted.
-
-Snowdrop Graph Source (BV2) recursively archives graph documents from a selected extracted resource root without creating scene objects. Character import optionally uses that root for exact shadergraph paths and persists the dependency manifest. The old adjacent-shader workflow is retained when no root is specified.
-
-Snowdrop Juice Source (.juice) preserves original bytes, ordered nested statements, lexical values, source locations and include/path candidates. No Fruit schema execution or scene conversion. The available Juice corpus was structurally decoded (159 distinct payloads across 29,714 resources); other dialects are not claimed. Native v0.42 acceptance has since been reported, including facial gate; candidate stack remains unvalidated in Blender.
-
-Snowdrop Animation System Source imports .manimsys, .manimsubsys and .serveranim as persistent source archives. BV2 graph node and edge indices are preserved, and SANI v2 constant/sampled transform channels are decoded. No state-machine or root-motion execution. All 2,150 available files decoded in the isolated audit; native candidate gates pending.
-
-Snowdrop Physics Source (.mphys) archives PHYS outer records and embedded Havok SDK 20230200 framing. Convex planes and bounds are preserved; Havok DATA internals remain opaque. ResourceInventory supports explicit unique casefold matching without rewriting source identities. Candidate native acceptance pending.
-
-## Standalone SDF extractor
-
-Double-click `launch_extractor.cmd` on Windows (Python 3.10+; preferably 3.14+; first launch installs Qt Essentials and Pillow only, plus a Zstandard wheel on Python 3.10–3.13), or install `requirements-extractor.txt` and run `python sdf_browser.py`. Browse the TOC, search and select models, review related resources and missing parts, and extract to an ordinary directory. See [extractor workflow](docs/EXTRACTOR.md). Qt acceptance pending.
-
-## Unified resource database
-
-The Qt extractor builds `snowdrop-resources.sqlite3` by default, preserving native path identity, source bytes, typed decoder views, dependency candidates and extraction plans. Blender can inspect a resource via Snowdrop Database Record (.sqlite3). See [database workflow and contract](docs/RESOURCE_DATABASE.md). Native acceptance remains pending.
-
-## Additional mesh layouts and Barbara assembly
-
-The observed static, float-UV, UV-less and non-GPU u32 index layouts, GPU cloth flags, and flag-0 skinned meshlet layout are now handled. Automatic rig mode uses neutral bind when possible, otherwise the source-pose rig. **Merge compatible skeleton subsets** accepts only matching parent names and roundoff-equivalent local/auxiliary transforms. Import Barbara's three realtime files together; import costume-shop variants separately. Native Barbara gate pending; see [sample research](research/barbara_mesh_v050.md).
-
-Additional mesh decoding: up to four source vertex color channels, float position/normal/tangent layouts, static flag0 meshlet framing, and observed MMB20 header/primary geometry. Complete MMB20 samples and float-primary meshlet data are missing; native validation pending.
-
-The extractor defaults to grouped character browsing with name search, model-variant selection and paginated raw file views. See [extractor workflow](docs/EXTRACTOR.md#easier-asset-browsing).

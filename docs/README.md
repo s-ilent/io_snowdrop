@@ -4,7 +4,8 @@ Use this directory for current format and architectural contracts. The research 
 
 | Topic | Reference |
 |---|---|
-| Installation and usage | [README](../README.md), [workflow](WORKFLOW.md) |
+| Installation and usage | [README](../README.md), [extractor](EXTRACTOR.md), [workflow](WORKFLOW.md) |
+| Resource store and proposed browser | [Database](RESOURCE_DATABASE.md), [Blender browser design](BLENDER_BROWSER.md) |
 | Binary formats and invariants | [Format reference](FORMATS.md) |
 | Data-driven extension and conversion | [Architecture](ARCHITECTURE.md) |
 | Known gaps and acceptance scope | [Implementation backlog](../IMPLEMENTATION_BACKLOG.md) |
@@ -16,4 +17,4 @@ Use this directory for current format and architectural contracts. The research 
 - Animation: [container and binding](../research/anim01_binding.md), [ACL](../research/anim02_acl5.md), [Actions](../research/anim03_actions.md).
 - Graphs and morphs: [BV2](../research/doc01_morph03_bv2.md), [native bindings](../research/morph03_mat01_native_bindings.md), [material plan / facial stage](../research/mat01_03_facial_stage.md), [drivers](../research/morph03_facial_drivers.md), [source-first import](../research/source_first_v042.md).
 - Textures and shaders: [STF2](../research/stf2.md), [real textures](../research/real_textures.md), [full mips](../research/full_mips.md), [eyes](../research/eye_surface.md), [hair](../research/hair_surface.md).
-- Native evidence: [local acceptance procedure](../research/local_validation.md), [v0.35 report](../research/local_validation_v035.md), [FBX](../research/local_fbx_validation.md).
+- Native evidence: [local acceptance procedure](../research/local_validation.md), [v0.35 report](../research/local_validation_v035.md), [v0.49 report](../research/local_validation_v049.md), [FBX](../research/local_fbx_validation.md).
