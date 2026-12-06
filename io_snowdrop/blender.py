@@ -11,9 +11,10 @@ from .rig import rest_frames,names_for,shared_skeleton,merged_auxiliary,auxiliar
 from .assembly import assemble
 from .presentation import blender_uv,blender_tangent,blender_triangles,bone_categories,alternate_sections,TextureLookup
 from .coordinates import axis_matrix, axis_convention
+from .topology import reconstruct, tangent_correction
 
 
-def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pack_textures):
+def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pack_textures, *, correct_tangents=False):
     mat=bpy.data.materials.new(mesh.name); created.append(mat); mat.use_nodes=True
     shader=next(n for n in mat.node_tree.nodes if n.type=='BSDF_PRINCIPLED')
     shader.inputs['Roughness'].default_value=.5
@@ -27,6 +28,7 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
     if native:mat['snowdrop_native_material']=json.dumps(native,allow_nan=False)
     raw_roles=('packed_normal','packed_material','iris_offset','hair_direction','hair_ao','native_height')
     native_roles=('native_normal','native_hair')
+    packed_role='native_normal' if 'native_normal' in roles else 'packed_normal'
     hair_uv=uv.outputs['UV']
     if native and 'hair_surface' in native:
         transform=roles.get('hair_uv_transform')
@@ -58,10 +60,13 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
             else:warnings.append(f'{mesh.name}: native hair AO requires second UV channel')
         elif role in ('native_hair','hair_direction'):tree.links.new(hair_uv,tex.inputs['Vector'])
         else:tree.links.new(uv.outputs['UV'],tex.inputs['Vector'])
-        if native and role in (*native_roles,'packed_material'):
+        if role==packed_role and 'normal' not in roles:
+            from .blender_native_material import native_nodes
+            native_nodes(mat,shader,tex,role,roles,correct_tangents=correct_tangents);continue
+        if native and role in ('native_hair','packed_material'):
             from .blender_native_material import native_nodes
             native_nodes(mat,shader,tex,role,roles);continue
-        if role in raw_roles or role.startswith('source_texture_'): continue
+        if role in (*raw_roles,'native_normal') or role.startswith('source_texture_'): continue
         if role=='hair_alpha':
             tree.links.new(tex.outputs['Alpha'],shader.inputs['Alpha']);mat.surface_render_method='DITHERED'
             mat['snowdrop_hair_preview']='Provisional alpha mask and tint; original hair shader not reconstructed'
@@ -69,6 +74,35 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
             norm=tree.nodes.new('ShaderNodeNormalMap');norm.uv_map='UV0';tree.links.new(tex.outputs['Color'],norm.inputs['Color']);tree.links.new(norm.outputs['Normal'],shader.inputs['Normal'])
         else:tree.links.new(tex.outputs['Color'],shader.inputs[{'base_color':'Base Color','roughness':'Roughness','metallic':'Metallic'}[role]])
     return mat
+
+
+def store_source_tangent_correction(mesh, tangents, warnings):
+    """Map source tangent coordinates onto Blender's generated corner frame.
+
+    Store only scalar rotation/parity, not an object-space vector that would
+    become stale under skinning. The Normal Map node still generates the
+    deformed frame. Exact parity is established at rest corners only.
+    """
+    if not mesh.uv_layers or not tangents:return False
+    try:
+        mesh.calc_tangents(uvmap='UV0')
+        values=[]; invalid=0
+        for loop,source in zip(mesh.loops,tangents):
+            correction=tangent_correction(tuple(mesh.corner_normals[loop.index].vector),
+                                          source,tuple(loop.tangent),loop.bitangent_sign)
+            if correction is None:
+                invalid+=1;correction=(1.,0.,1.)
+            values.append(correction)
+    except RuntimeError as exc:
+        warnings.append(f'{mesh.name}: tangent correction unavailable: {exc}')
+        return False
+    finally:
+        mesh.free_tangents()
+    if invalid:
+        warnings.append(f'{mesh.name}: {invalid} corners have degenerate tangent frames; use uncorrected normal mapping there')
+    attr=mesh.attributes.new('snowdrop_tangent_correction','FLOAT_VECTOR','CORNER')
+    attr.data.foreach_set('vector',[v for row in values for v in row])
+    return True
 
 
 def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True, resource_root='', compatible_skeletons=False):
@@ -194,29 +228,47 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
             for name in names:arm.bones[name]['source_control']=True
         for section in sections:
                 path,m=section.path,section.mesh
-                mesh=bpy.data.meshes.new(m.name);mesh_data.append(mesh);positions=[axis@Vector(v) for v in m.positions];mesh.from_pydata(positions,[],blender_triangles(m.triangles,raw_axes));require(not mesh.validate(),'Blender changed source topology');mesh.update()
+                topology=reconstruct(m)
+                point_ids=topology.points
+                triangles=blender_triangles(topology.triangles,raw_axes)
+                corner_ids=[i for face in blender_triangles(topology.corners,raw_axes) for i in face]
+                mesh=bpy.data.meshes.new(m.name);mesh_data.append(mesh)
+                positions=[axis@Vector(m.positions[i]) for i in point_ids]
+                mesh.from_pydata(positions,[],triangles)
+                require(not mesh.validate(),'Blender changed reconstructed topology');mesh.update()
+                require([loop.vertex_index for loop in mesh.loops]==[i for face in triangles for i in face],
+                        'Blender changed source face-corner order')
+                if topology.diagnostic:warnings.append(f'{m.name}: {topology.diagnostic}')
                 obj=bpy.data.objects.new(m.name,mesh);objects.append(obj);col.objects.link(obj);obj.parent=rig;obj['source_path']=str(path);obj['source_paths']=json.dumps([str(p) for p in section.sources]);obj['source_mesh']=m.name;obj['source_lod']=m.metadata['lod'];obj['source_mesh_flag']=m.metadata.get('mesh_flag',0)
+                obj['source_vertex_count']=len(m.positions)
+                obj['snowdrop_joined_boundary_edges']=topology.joined_edges
+                a=mesh.attributes.new('snowdrop_source_point','INT','POINT');a.data.foreach_set('value',point_ids)
+                a=mesh.attributes.new('snowdrop_source_vertex','INT','CORNER');a.data.foreach_set('value',corner_ids)
                 for i,uv in enumerate(m.uv_layers):
                     corrected=blender_uv(uv)
                     layer=mesh.uv_layers.new(name=f'UV{i}')
-                    layer.data.foreach_set('uv',[v for loop in mesh.loops for v in corrected[loop.vertex_index]])
+                    layer.data.foreach_set('uv',[v for j in corner_ids for v in corrected[j]])
                 if m.uv_layers:
                     mesh.uv_layers.active=mesh.uv_layers['UV0']
                     mesh.uv_layers['UV0'].active_render=True
                 for poly in mesh.polygons:poly.use_smooth=True
-                mesh.normals_split_custom_set_from_vertices([axis@Vector(v) for v in m.normals])
-                tangents=[blender_tangent(t,raw_axes) for t in m.tangents]
-                a=mesh.attributes.new('snowdrop_tangent','FLOAT_VECTOR','POINT');a.data.foreach_set('vector',[v for t in tangents for v in t[:3]])
-                a=mesh.attributes.new('snowdrop_bitangent_sign','FLOAT','POINT');a.data.foreach_set('value',[t[3] for t in tangents])
+                mesh.normals_split_custom_set([axis@Vector(m.normals[i]) for i in corner_ids])
+                tangents=[blender_tangent(m.tangents[i],raw_axes) for i in corner_ids]
+                a=mesh.attributes.new('snowdrop_tangent','FLOAT_VECTOR','CORNER');a.data.foreach_set('vector',[v for t in tangents for v in t[:3]])
+                a=mesh.attributes.new('snowdrop_bitangent_sign','FLOAT','CORNER');a.data.foreach_set('value',[t[3] for t in tangents])
+                correct_tangents=False
+                if 'normal' not in section.roles and any(k in section.roles for k in ('native_normal','packed_normal')):
+                    correct_tangents=store_source_tangent_correction(mesh,tangents,warnings)
                 for channel,colors in enumerate([m.colors]+m.extra_colors):
                     if colors:
-                        a=mesh.color_attributes.new(name=f'Color{channel}',type='FLOAT_COLOR',domain='POINT');a.data.foreach_set('color',[v for c in colors for v in c])
+                        a=mesh.color_attributes.new(name=f'Color{channel}',type='FLOAT_COLOR',domain='POINT');a.data.foreach_set('color',[v for i in point_ids for v in colors[i]])
                 if m.metadata.get('meshlets',{}).get('status')=='opaque':
                     warnings.append(f"{m.name}: {m.metadata['meshlets']['diagnostic']}")
                 if m.metadata.get('color_words'):
                     obj['source_color_words']=json.dumps(m.metadata['color_words'])
                 groups={}
-                for vi,row in enumerate(m.weights):
+                for vi,source_index in enumerate(point_ids):
+                    row=m.weights[source_index]
                     for bi,w in row:
                         if bi not in groups:
                             group_name=names[bi] if nodes is None else nodes[mesh_maps[id(m)][bi]].name
@@ -225,13 +277,13 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                 if morphs and m.morphs:
                     obj.shape_key_add(name='Basis',from_mix=False)
                     for name,deltas in m.morphs.items():
-                        key=obj.shape_key_add(name=name,from_mix=False);key.data.foreach_set('co',[v for p,d in zip(positions,deltas) for v in p+axis@Vector(d)])
+                        key=obj.shape_key_add(name=name,from_mix=False);key.data.foreach_set('co',[v for p,i in zip(positions,point_ids) for v in p+axis@Vector(deltas[i])])
                     obj['snowdrop_morph_mode']='Experimental direct half4 XYZ delta; corrective driver graph not reconstructed'
                 if m.palette:
                     mod=obj.modifiers.new('Snowdrop skin','ARMATURE');mod.object=rig;mod.use_deform_preserve_volume=False
                 else:
                     obj['snowdrop_static_geometry']=True
-                mesh.materials.append(material_for(m,lookup,section.roles,materials,images,warnings,image_cache,pack_textures))
+                mesh.materials.append(material_for(m,lookup,section.roles,materials,images,warnings,image_cache,pack_textures,correct_tangents=correct_tangents))
                 if native_graph:
                     native=section.roles.get('native_material')
                     shapes=section.roles.get('source_facial_bindings')
