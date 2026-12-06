@@ -105,7 +105,7 @@ def store_source_tangent_correction(mesh, tangents, warnings):
     return True
 
 
-def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True, resource_root='', compatible_skeletons=False):
+def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True, resource_root='', compatible_skeletons=False, *, reconstruct_topology=True):
     decoded=[]; lod_selection=[]; model_sources=[]
     for p in paths:
         p=Path(p); selection=[]; source={}
@@ -228,7 +228,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
             for name in names:arm.bones[name]['source_control']=True
         for section in sections:
                 path,m=section.path,section.mesh
-                topology=reconstruct(m)
+                topology=reconstruct(m,enabled=reconstruct_topology)
                 point_ids=topology.points
                 triangles=blender_triangles(topology.triangles,raw_axes)
                 corner_ids=[i for face in blender_triangles(topology.corners,raw_axes) for i in face]
@@ -241,6 +241,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                 if topology.diagnostic:warnings.append(f'{m.name}: {topology.diagnostic}')
                 obj=bpy.data.objects.new(m.name,mesh);objects.append(obj);col.objects.link(obj);obj.parent=rig;obj['source_path']=str(path);obj['source_paths']=json.dumps([str(p) for p in section.sources]);obj['source_mesh']=m.name;obj['source_lod']=m.metadata['lod'];obj['source_mesh_flag']=m.metadata.get('mesh_flag',0)
                 obj['source_vertex_count']=len(m.positions)
+                obj['snowdrop_reconstruct_topology']=bool(reconstruct_topology)
                 obj['snowdrop_joined_boundary_edges']=topology.joined_edges
                 a=mesh.attributes.new('snowdrop_source_point','INT','POINT');a.data.foreach_set('value',point_ids)
                 a=mesh.attributes.new('snowdrop_source_vertex','INT','CORNER');a.data.foreach_set('value',corner_ids)
@@ -314,6 +315,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
             model_texts.append({'path':str(p),'text':txt.name,'sha256':source['sha256']})
         col['snowdrop_source_model_texts']=json.dumps(model_texts,ensure_ascii=False)
         col['snowdrop_preview_profile']=str(preview_profile) if preview_profile else 'legacy' if profile else 'none'
+        col['snowdrop_reconstruct_topology']=bool(reconstruct_topology)
         col['source_rig_mode']=rig_mode
         col['source_axis_convention']=axis_convention(raw_axes)
         if merge_report is not None:col['source_skeleton_merge']=json.dumps(merge_report,allow_nan=False)
@@ -347,6 +349,7 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     compatible_skeletons:BoolProperty(name='Merge compatible skeleton subsets',description='Allow unique-name subset/superset skeletons with matching parents and roundoff-equivalent transforms; reject real pose differences',default=True)
     morphs:BoolProperty(name='Experimental morph targets',default=True)
     deduplicate:BoolProperty(name='Deduplicate identical sections',default=True)
+    reconstruct_topology:BoolProperty(name='Reconstruct connected topology',description='Join compatible split boundary vertices for editing; disable to retain source render vertex indices. Does not disable normal-map correction',default=True)
     show_alternates:BoolProperty(name='Show preview alternatives',default=False)
     pack_textures:BoolProperty(name='Pack textures into blend',default=False)
     raw_axes:BoolProperty(name='Keep source axes',default=False)
@@ -358,7 +361,7 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     use_legacy_preview:BoolProperty(name='Legacy preview (without native graph)',default=True)
     def execute(self,context):
         paths=[Path(self.directory)/f.name for f in self.files] or [Path(self.filepath)]
-        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial,bpy.path.abspath(self.preview_profile) if self.preview_profile else '',self.use_legacy_preview,bpy.path.abspath(self.resource_root) if self.resource_root else '',self.compatible_skeletons)
+        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial,bpy.path.abspath(self.preview_profile) if self.preview_profile else '',self.use_legacy_preview,bpy.path.abspath(self.resource_root) if self.resource_root else '',self.compatible_skeletons,reconstruct_topology=self.reconstruct_topology)
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         for obj in context.selected_objects: obj.select_set(False)
         rig.select_set(True);context.view_layer.objects.active=rig

@@ -48,7 +48,9 @@ def gate(args, report):
     bones=decoded[0][1]; names=names_for(bones)
     expected={(str(p),m.name):m for p,_,_,meshes in decoded for m in meshes}
     frames,_,_,_=rest_frames(bones,list(expected.values()))
-    col,rig,warnings=import_models(bpy.context,paths,textures=str(args.texture_dir.resolve()) if args.texture_dir else '')
+    col,rig,warnings=import_models(bpy.context,paths,textures=str(args.texture_dir.resolve()) if args.texture_dir else '',
+        reconstruct_topology=not args.keep_render_topology)
+    assert col['snowdrop_reconstruct_topology']==(not args.keep_render_topology)
     objs=[o for o in col.objects if o.type=='MESH']
     report['material_warnings']=warnings
     hidden=[o for o in objs if o.hide_get()]
@@ -74,7 +76,10 @@ def gate(args, report):
     shape_count=0; source_by_obj={}; pos_by_obj={}
     for obj in objs:
         src=expected[(obj['source_path'],obj['source_mesh'])];source_by_obj[obj.name]=src
-        topology=reconstruct(src)
+        topology=reconstruct(src,enabled=not args.keep_render_topology)
+        assert obj['snowdrop_reconstruct_topology']==(not args.keep_render_topology)
+        if args.keep_render_topology:
+            assert len(obj.data.vertices)==len(src.positions)
         ids=[v.value for v in obj.data.attributes['snowdrop_source_point'].data]
         corner_ids=[v.value for v in obj.data.attributes['snowdrop_source_vertex'].data]
         assert ids==topology.points
@@ -160,6 +165,7 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('body',type=Path);ap.add_argument('hair',type=Path);ap.add_argument('texture_dir',nargs='?',type=Path)
     ap.add_argument('--report',type=Path);ap.add_argument('--save-blend',type=Path)
+    ap.add_argument('--keep-render-topology',action='store_true',help='Exercise source render topology without welding; material correction remains enabled')
     args=ap.parse_args(sys.argv[sys.argv.index('--')+1:])
     report={'status':'FAIL','blender':bpy.app.version_string,'inputs':[],'meshes':[]}
     try:gate(args,report)

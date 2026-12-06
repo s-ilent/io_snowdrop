@@ -1,5 +1,5 @@
 """Snowdrop Blender Tools: modern character importer."""
-bl_info = {'name':'Snowdrop Blender Tools','author':'Snowdrop Blender Tools contributors','version':(0,50,4),'blender':(4,5,0),'location':'File > Import','category':'Import-Export','description':'Experimental Snowdrop archive browser and modern character importer'}
+bl_info = {'name':'Snowdrop Blender Tools','author':'Snowdrop Blender Tools contributors','version':(0,50,5),'blender':(4,5,0),'location':'File > Import','category':'Import-Export','description':'Experimental Snowdrop archive browser and modern character importer'}
 
 def register():
     from . import blender

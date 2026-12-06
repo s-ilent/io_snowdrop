@@ -12,7 +12,7 @@ class Topology:
     diagnostic: str = ''
 
 
-def reconstruct(mesh):
+def reconstruct(mesh, *, enabled=True):
     """Join unambiguous opposing boundary edges with identical point data.
 
     UVs and tangents are corner data and deliberately not part of the key.
@@ -22,6 +22,7 @@ def reconstruct(mesh):
     """
     n=len(mesh.positions)
     original=Topology(list(range(n)),mesh.triangles,mesh.triangles)
+    if not enabled:return original
     edges=defaultdict(list)
     for a,b,c in mesh.triangles:
         for u,v in ((a,b),(b,c),(c,a)):

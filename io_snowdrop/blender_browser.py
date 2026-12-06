@@ -417,6 +417,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
     textures: StringProperty(name='Texture directory override',subtype='DIR_PATH')
     native_graph: StringProperty(name='Native visuals graph override',subtype='FILE_PATH')
     pack_textures: BoolProperty(name='Pack textures',default=False)
+    reconstruct_topology: BoolProperty(name='Reconstruct connected topology',description='Join compatible split boundary vertices for editing; disable to retain source render vertex indices. Does not disable normal-map correction',default=True)
     rig_mode: EnumProperty(name='Rig mode',items=[('auto','Automatic','Prefer neutral bind'),('bind','Neutral bind','Neutral bind-space rig'),('affine','Source pose (animation-ready)','Required for skeletal Actions')],default='auto')
     target_name: StringProperty(name='Target armature')
     start: FloatProperty(name='Start frame',default=1.)
@@ -460,7 +461,8 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                 layout.label(text='Choose a Source pose armature; neutral-bind rigs need reimport.',icon='ERROR')
         if self.action=='import':
             layout.label(text='Only checked MMB files are imported. Keep unrelated variants separate.')
-            layout.prop(self,'rig_mode');layout.prop(self,'textures');layout.prop(self,'native_graph');layout.prop(self,'pack_textures')
+            layout.prop(self,'rig_mode');layout.prop(self,'reconstruct_topology')
+            layout.prop(self,'textures');layout.prop(self,'native_graph');layout.prop(self,'pack_textures')
         missing=[r for r in _plan['rows'] if r['path'] in _plan['preferred_models'] and r['status']!='ready']
         if missing:layout.label(text=f'{len(missing)} suggested models unavailable; no partial family preselected.',icon='ERROR')
         for diagnostic in _plan['diagnostics'][:3]:
@@ -529,7 +531,8 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                 col,rig,warnings=import_models(context,paths,textures=textures,
                     rig_mode=self.rig_mode,compatible_skeletons=True,resource_root=str(root),
                     native_graph=bpy.path.abspath(self.native_graph) if self.native_graph else '',
-                    pack_textures=self.pack_textures,use_legacy_preview=True)
+                    pack_textures=self.pack_textures,use_legacy_preview=True,
+                    reconstruct_topology=self.reconstruct_topology)
                 for obj in context.selected_objects:obj.select_set(False)
                 if rig is not None:
                     rig.select_set(True);context.view_layer.objects.active=rig

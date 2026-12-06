@@ -22,6 +22,15 @@ class TopologyTests(unittest.TestCase):
         self.assertEqual(m.triangles,[(0,1,2),(3,4,5)])
         self.assertNotEqual(m.tangents[0],m.tangents[4])
 
+    def test_disabled_preserves_render_indices(self):
+        m=seam();t=reconstruct(m,enabled=False)
+        self.assertEqual(t.points,list(range(len(m.positions))))
+        self.assertEqual(t.triangles,m.triangles)
+        self.assertEqual(t.corners,m.triangles)
+        self.assertEqual(t.joined_edges,0)
+        self.assertEqual(t.diagnostic,'')
+        self.assertEqual(reconstruct(m).joined_edges,1)
+
     def test_preserve_incompatible_point_data(self):
         for field,value in [('normals',(0,1,0)),('weights',((1,1.),))]:
             m=seam();getattr(m,field)[4]=value
