@@ -345,7 +345,7 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     files:CollectionProperty(type=bpy.types.OperatorFileListElement);directory:StringProperty(subtype='DIR_PATH')
     lod_mode:EnumProperty(name='LOD selection',items=[('logical','Logical','Use each mesh packed logical LOD map'),('physical','Physical','Select a physical record, clamping shorter sections')],default='logical')
     lod:IntProperty(name='LOD',default=0,min=0,max=7)
-    rig_mode:EnumProperty(name='Rig mode',items=[('auto','Automatic','Use neutral bind if possible; otherwise use exact per-bind source-pose rig'),('bind','Neutral bind','Require consistent neutral bind-space rig'),('affine','Source pose (experimental)','Affine source controls and per-bind deform chains')],default='auto')
+    rig_mode:EnumProperty(name='Rig mode',items=[('auto','Automatic (prefer neutral bind)','Use neutral bind if possible; otherwise use source pose. Animation support depends on the resulting rig'),('bind','Neutral bind (no imported Actions)','Require consistent neutral bind-space rig'),('affine','Source pose (animation-ready)','Source controls and per-bind deform chains; supports imported skeletal Actions')],default='affine')
     compatible_skeletons:BoolProperty(name='Merge compatible skeleton subsets',description='Allow unique-name subset/superset skeletons with matching parents and roundoff-equivalent transforms; reject real pose differences',default=True)
     morphs:BoolProperty(name='Experimental morph targets',default=True)
     deduplicate:BoolProperty(name='Deduplicate identical sections',default=True)

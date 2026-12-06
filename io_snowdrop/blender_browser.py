@@ -53,13 +53,7 @@ def open_dialog(context, name):
     return {'FINISHED'}
 
 
-def active_rig(context):
-    obj=context.active_object
-    if obj is not None and obj.type=='ARMATURE':
-        return obj
-    if obj is not None and obj.parent is not None and obj.parent.type=='ARMATURE':
-        return obj.parent
-    return None
+from .blender_action import active_rig, animation_target_error
 
 
 def character_hint(rig):
@@ -98,10 +92,8 @@ def animation_details(path, context):
             lines.append('Automatic reference candidate found; verified during import.' if hint else 'Reference override may be needed.')
         if info['missing_target']:
             lines.append(f"{len(info['missing_target'])} target bones use defaults")
-    elif rig is not None and 'source_control_count' not in rig:
-        lines.append('Animation needs a Source pose rig; reimport with that option.')
-    else:
-        lines.append('Choose a Source pose rig to check compatibility.')
+    elif animation_target_error(rig):
+        lines.append(animation_target_error(rig))
     return lines
 
 
@@ -346,8 +338,8 @@ class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
             row.prop(s,'animation_format')
             rig=active_rig(context)
             layout.label(text='Animation target: '+(rig.name if rig is not None else 'None selected'))
-            if rig is not None and 'source_control_count' not in rig:
-                layout.label(text='Use a Source pose rig to import Actions.',icon='INFO')
+            error=animation_target_error(rig)
+            if error:layout.label(text=error,icon='INFO')
         if s.view=='folders':
             row=layout.row(align=True);row.operator('snowdrop.browser_up',text='',icon='TRIA_UP');row.prop(s,'folder')
         columns=layout.split(factor=0.62)
@@ -418,7 +410,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
     native_graph: StringProperty(name='Native visuals graph override',subtype='FILE_PATH')
     pack_textures: BoolProperty(name='Pack textures',default=False)
     reconstruct_topology: BoolProperty(name='Reconstruct connected topology',description='Join compatible split boundary vertices for editing; disable to retain source render vertex indices. Does not disable normal-map correction',default=True)
-    rig_mode: EnumProperty(name='Rig mode',items=[('auto','Automatic','Prefer neutral bind'),('bind','Neutral bind','Neutral bind-space rig'),('affine','Source pose (animation-ready)','Required for skeletal Actions')],default='auto')
+    rig_mode: EnumProperty(name='Rig mode',items=[('auto','Automatic (prefer neutral bind)','Use neutral bind if possible; otherwise use source pose. Animation support depends on the resulting rig'),('bind','Neutral bind (no imported Actions)','Require consistent neutral bind-space rig'),('affine','Source pose (animation-ready)','Source controls and per-bind deform chains; supports imported skeletal Actions')],default='affine')
     target_name: StringProperty(name='Target armature')
     start: FloatProperty(name='Start frame',default=1.)
     activate: BoolProperty(name='Activate Action',default=True)
@@ -457,8 +449,8 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
             if target is not None and target.type=='ARMATURE' and not self.reference_path:
                 hint=_session.suggest_animation_reference(character_hint(target))
                 if hint:layout.label(text='Base reference candidate: '+PurePosixPath(hint).name)
-            if target is None or target.type!='ARMATURE' or 'source_control_count' not in target:
-                layout.label(text='Choose a Source pose armature; neutral-bind rigs need reimport.',icon='ERROR')
+            error=animation_target_error(target)
+            if error:layout.label(text=error,icon='ERROR')
         if self.action=='import':
             layout.label(text='Only checked MMB files are imported. Keep unrelated variants separate.')
             layout.prop(self,'rig_mode');layout.prop(self,'reconstruct_topology')

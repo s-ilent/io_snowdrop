@@ -15,9 +15,28 @@ from .action_plan import ActionPlan
 from .coordinates import axis_matrix, axis_convention, rig_uses_legacy_axes
 
 
+def active_rig(context):
+    obj=context.active_object
+    if obj is not None and obj.type=='ARMATURE':
+        return obj
+    if obj is not None and obj.parent is not None and obj.parent.type=='ARMATURE':
+        return obj.parent
+    return None
+
+
+def animation_target_error(rig):
+    if rig is None or rig.type!='ARMATURE':
+        return 'Select the imported character armature or one of its meshes.'
+    if 'source_control_count' not in rig:
+        if str(rig.get('snowdrop_rig_mode','')).startswith('Neutral bind'):
+            return 'This character uses a Neutral bind rig. Reimport the model with Rig mode: Source pose (animation-ready).'
+        return 'This armature has no Snowdrop source controls. Select a Source pose rig or reimport the model.'
+    return ''
+
+
 def rig_controls(rig):
-    require(rig is not None and rig.type=='ARMATURE' and 'source_control_count' in rig,
-            'Select a Source pose rig imported with Snowdrop 0.35 or newer')
+    error=animation_target_error(rig)
+    require(not error,error)
     controls=sorted((b for b in rig.data.bones if b.get('source_control',False)),key=lambda b:b['source_index'])
     require([b['source_index'] for b in controls]==list(range(rig['source_control_count'])),'invalid source control indices')
     names={b.name:i for i,b in enumerate(controls)}
@@ -136,16 +155,21 @@ class IMPORT_SCENE_OT_snowdrop_action(bpy.types.Operator,ImportHelper):
         self.layout.prop(self,'reference_model')
     @classmethod
     def poll(cls,context):
-        obj=context.active_object
-        return obj is not None and obj.type=='ARMATURE' and 'source_control_count' in obj
+        error=animation_target_error(active_rig(context))
+        if error:
+            cls.poll_message_set(error)
+            return False
+        return True
     def execute(self,context):
         try:
+            rig=active_rig(context)
+            rig_controls(rig)
             def resolve():
                 if self.reference_model:
                     path=Path(bpy.path.abspath(self.reference_model))
                     return str(path),path.read_bytes()
-                return automatic_reference(context.active_object,self.filepath)
-            action=import_action(context,context.active_object,self.filepath,start=self.start,activate=self.activate,reference_resolver=resolve)
+                return automatic_reference(rig,self.filepath)
+            action=import_action(context,rig,self.filepath,start=self.start,activate=self.activate,reference_resolver=resolve)
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         self.report({'INFO'},f'Imported {action.name}: {action["source_samples"]} samples; {action["source_missing_controls"]} controls at defaults')
         return {'FINISHED'}

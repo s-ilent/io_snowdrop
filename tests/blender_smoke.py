@@ -8,9 +8,12 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from test_import import fixture
 from io_snowdrop.blender import import_models
 from io_snowdrop import register,unregister
+from io_snowdrop.blender_action import animation_target_error, active_rig
 
 register()
 try:
+    assert bpy.ops.import_scene.snowdrop_character.get_rna_type().properties['rig_mode'].default=='affine'
+    assert bpy.ops.snowdrop.browser_review.get_rna_type().properties['rig_mode'].default=='affine'
     with tempfile.TemporaryDirectory() as directory:
         root=Path(directory); model=root/'test.mmb';model.write_bytes(fixture());second=root/'second.mmb';second.write_bytes(model.read_bytes())
         image=bpy.data.images.new('fixture',2,2);image.generated_color=(.5,.2,.1,1);image.filepath_raw=str(root/'diffuse.png');image.file_format='PNG';image.save();bpy.data.images.remove(image)
@@ -19,6 +22,11 @@ try:
         assert len(rig.data.bones)==1 and not warnings
         obj=next(o for o in col.objects if o.type=='MESH')
         assert len(obj.data.vertices)==3 and len(obj.data.polygons)==1
+        assert 'Neutral bind' in animation_target_error(rig)
+        assert 'Reimport' in animation_target_error(rig)
+        bpy.context.view_layer.objects.active=obj
+        assert active_rig(bpy.context)==rig
+        bpy.context.view_layer.objects.active=rig
         assert len(obj.data.shape_keys.key_blocks)==2
         assert obj.modifiers[0].object==rig and obj.vertex_groups[0].name=='root'
         meshes=[o for o in col.objects if o.type=='MESH'];assert len(meshes)==2
