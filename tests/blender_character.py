@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from io_snowdrop.blender import import_models
 from io_snowdrop.mmb24 import decode
 from io_snowdrop.rig import rest_frames, names_for
+from io_snowdrop.topology import reconstruct
 
 AXIS = Matrix(((-1,0,0),(0,0,-1),(0,1,0)))
 TOL = 1e-4
@@ -59,7 +60,7 @@ def gate(args, report):
     assert len(objs)==10 and len(expected)==12
     assert {(p,o['source_mesh']) for o in objs for p in json.loads(o['source_paths'])}==set(expected)
     assert len(rig.data.bones)==len(bones)==250
-    assert sum(len(o.data.vertices) for o in objs)==35949
+    assert sum(o['source_vertex_count'] for o in objs)==35949
     assert sum(len(o.data.polygons) for o in objs)==58305
     basis=AXIS.to_4x4(); rest=[basis@Matrix(m)@basis.inverted() for m in frames]
     max_bone=0.
@@ -73,16 +74,22 @@ def gate(args, report):
     shape_count=0; source_by_obj={}; pos_by_obj={}
     for obj in objs:
         src=expected[(obj['source_path'],obj['source_mesh'])];source_by_obj[obj.name]=src
-        pos=[AXIS@Vector(v) for v in src.positions];pos_by_obj[obj.name]=pos
+        topology=reconstruct(src)
+        ids=[v.value for v in obj.data.attributes['snowdrop_source_point'].data]
+        corner_ids=[v.value for v in obj.data.attributes['snowdrop_source_vertex'].data]
+        assert ids==topology.points
+        assert corner_ids==[i for a,b,c in src.triangles for i in (a,c,b)]
+        assert obj['snowdrop_joined_boundary_edges']==topology.joined_edges
+        pos=[AXIS@Vector(src.positions[i]) for i in ids];pos_by_obj[obj.name]=pos
         row={'mesh':obj['source_mesh'],'vertices':len(pos),'triangles':len(src.triangles),'morphs':len(src.morphs)}
         report['meshes'].append(row)
         assert len(obj.data.vertices)==len(pos) and len(obj.data.polygons)==len(src.triangles)
-        assert [tuple(p.vertices) for p in obj.data.polygons]==[(a,c,b) for a,b,c in src.triangles]
+        assert [tuple(p.vertices) for p in obj.data.polygons]==[(a,c,b) for a,b,c in topology.triangles]
         assert obj.modifiers[0].object==rig and len(obj.data.materials)==1
         row['base_error']=max_distance([v.co for v in obj.data.vertices],pos)
         row['rest_error']=max_distance(evaluated(obj),pos)
         assert max(row['base_error'],row['rest_error'])<TOL,row
-        for v,w in zip(obj.data.vertices,src.weights):
+        for v,w in zip(obj.data.vertices,(src.weights[i] for i in ids)):
             actual={obj.vertex_groups[g.group].name:g.weight for g in v.groups}
             exp={names[i]:weight for i,weight in w}
             assert actual.keys()==exp.keys() and all(abs(actual[k]-exp[k])<1e-6 for k in exp),(obj.name,v.index)
@@ -91,13 +98,17 @@ def gate(args, report):
         for i,uv in enumerate(src.uv_layers):
             for loop in obj.data.loops:
                 a=obj.data.uv_layers[f'UV{i}'].data[loop.index].uv
-                u,v=uv[loop.vertex_index];b=(u,1-v);uv_error=max(uv_error,abs(a.x-b[0]),abs(a.y-b[1]))
+                u,v=uv[corner_ids[loop.index]];b=(u,1-v);uv_error=max(uv_error,abs(a.x-b[0]),abs(a.y-b[1]))
         row['uv_error']=uv_error;assert uv_error<1e-5,row
         tangent=obj.data.attributes['snowdrop_tangent'];sign=obj.data.attributes['snowdrop_bitangent_sign']
-        assert tangent.domain=='POINT' and sign.domain=='POINT'
-        assert len(tangent.data)==len(src.tangents)==len(sign.data)
-        tangent_error=max((max(abs(a-b) for a,b in zip(item.vector,(-x,-z,y))) for item,(x,y,z,w) in zip(tangent.data,src.tangents)),default=0.)
-        sign_error=max((abs(item.value-t[3]) for item,t in zip(sign.data,src.tangents)),default=0.)
+        assert tangent.domain=='CORNER' and sign.domain=='CORNER'
+        assert len(tangent.data)==len(corner_ids)==len(sign.data)
+        expected_tangents=[src.tangents[i] for i in corner_ids]
+        tangent_error=max((max(abs(a-b) for a,b in zip(item.vector,(-x,-z,y))) for item,(x,y,z,w) in zip(tangent.data,expected_tangents)),default=0.)
+        sign_error=max((abs(item.value-t[3]) for item,t in zip(sign.data,expected_tangents)),default=0.)
+        if any(n.type=='TEX_IMAGE' and n.label=='packed_normal' for n in obj.data.materials[0].node_tree.nodes):
+            assert obj.data.attributes['snowdrop_tangent_correction'].domain=='CORNER'
+            assert any(n.type=='NORMAL_MAP' for n in obj.data.materials[0].node_tree.nodes)
         row['tangent_error']=tangent_error;row['bitangent_sign_error']=sign_error
         assert max(tangent_error,sign_error)<1e-6,row
         assert obj.data.uv_layers.active.name=='UV0' and obj.data.uv_layers['UV0'].active_render
@@ -109,7 +120,7 @@ def gate(args, report):
             row['morph_errors']={}
             for name,deltas in src.morphs.items():
                 keys[name].value=1; bpy.context.view_layer.update()
-                err=max_distance(evaluated(obj),[p+AXIS@Vector(d) for p,d in zip(pos,deltas)])
+                err=max_distance(evaluated(obj),[p+AXIS@Vector(deltas[i]) for p,i in zip(pos,ids)])
                 keys[name].value=0
                 row['morph_errors'][name]=err
                 assert err<TOL,(obj.name,name,err)
@@ -130,7 +141,7 @@ def gate(args, report):
     pose_errors={}; movement=0.
     for obj in objs:
         src=source_by_obj[obj.name];pos=pos_by_obj[obj.name]
-        wanted=[sum((deform[i]@p*w for i,w in weights),Vector((0,0,0))) for p,weights in zip(pos,src.weights)]
+        wanted=[sum((deform[i]@p*w for i,w in weights),Vector((0,0,0))) for p,weights in zip(pos,(src.weights[v.value] for v in obj.data.attributes['snowdrop_source_point'].data))]
         movement=max(movement,max_distance(wanted,pos))
         pose_errors[obj.name]=max_distance(evaluated(obj),wanted)
     report['pose']={'bones':[names[parent],names[child]],'max_expected_motion':movement,'mesh_errors':pose_errors}

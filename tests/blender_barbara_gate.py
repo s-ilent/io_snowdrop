@@ -20,7 +20,7 @@ assert len(rig.data.bones)>=299 and rig['source_control_count']==299
 assert len(merge['files'])==3
 mesh_objects=[o for o in col.objects if o.type=='MESH']
 assert len(mesh_objects)==15
-assert sum(len(o.data.vertices) for o in mesh_objects)==103683
+assert sum(o['source_vertex_count'] for o in mesh_objects)==103683
 bpy.context.view_layer.update()
 dg=bpy.context.evaluated_depsgraph_get()
 max_error=0.
@@ -33,7 +33,9 @@ for path in paths:
         obj=matches[0];evaluated=obj.evaluated_get(dg);result=evaluated.to_mesh()
         try:
             coords=np.empty(len(result.vertices)*3,dtype=np.float32);result.vertices.foreach_get('co',coords)
-            expected=np.asarray(skin_positions(mesh,g))
+            ids=[r.value for r in obj.data.attributes['snowdrop_source_point'].data]
+            expected=np.asarray(skin_positions(mesh,g))[ids]
+            assert len(result.vertices)==len(ids) and obj['source_vertex_count']==len(mesh.positions)
             max_error=max(max_error,float(np.max(np.abs(coords.reshape(-1,3)-expected))))
             assert obj['source_mesh_flag']==mesh.metadata['mesh_flag']
         finally:evaluated.to_mesh_clear()

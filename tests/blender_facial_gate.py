@@ -57,10 +57,12 @@ for i in range(acl.frames) if a.all_samples else sorted({0,acl.frames//2,acl.fra
         expected=skin_positions(m,source_globals(bones,locals_),weights)
         evaluated=obj.evaluated_get(dg);mesh=evaluated.to_mesh()
         try:
-            assert len(mesh.vertices)==len(expected)
-            for v,p in zip(mesh.vertices,expected):max_vertex=max(max_vertex,(v.co-axis@Vector(p)).length);count+=1
+            ids=[r.value for r in obj.data.attributes['snowdrop_source_point'].data]
+            assert obj['source_vertex_count']==len(expected) and len(mesh.vertices)==len(ids)
+            for v,p in zip(mesh.vertices,(expected[i] for i in ids)):max_vertex=max(max_vertex,(v.co-axis@Vector(p)).length);count+=1
         finally:evaluated.to_mesh_clear()
-    assert count==35949 and shape_count==42,(count,shape_count)
+    assert sum(o['source_vertex_count'] for o in col.objects if o.type=='MESH')==35949
+    assert count==sum(len(o.data.vertices) for o in col.objects if o.type=='MESH') and shape_count==42,(count,shape_count)
     assert max_weight<1e-4 and max_vertex<1e-4,(i,max_weight,max_vertex)
     print('FACIAL GATE PASS',i,count,shape_count,max_weight,max_vertex)
 print('FACIAL GATE SUMMARY',max_weight,max_vertex,'negative',negative,'nonzero',nonzero)

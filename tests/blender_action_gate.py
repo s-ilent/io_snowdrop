@@ -40,8 +40,9 @@ for i in sorted({0,acl.frames//2,acl.frames-1}):
         expected=skin_positions(m,source_globals(bones,locals_))
         evaluated=obj.evaluated_get(dg);mesh=evaluated.to_mesh()
         try:
-            assert len(mesh.vertices)==len(expected)
-            for v,p in zip(mesh.vertices,expected):
+            ids=[r.value for r in obj.data.attributes['snowdrop_source_point'].data]
+            assert obj['source_vertex_count']==len(expected) and len(mesh.vertices)==len(ids)
+            for v,p in zip(mesh.vertices,(expected[i] for i in ids)):
                 worst=max(worst,(v.co-axis@Vector(p)).length);count+=1
         finally:evaluated.to_mesh_clear()
     assert count>0 and worst<1e-4,(i,count,worst)

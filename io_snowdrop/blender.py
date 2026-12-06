@@ -86,9 +86,9 @@ def store_source_tangent_correction(mesh, tangents, warnings):
     if not mesh.uv_layers or not tangents:return False
     try:
         mesh.calc_tangents(uvmap='UV0')
-        values=[]; invalid=0
+        values=[]; invalid=0;normals=mesh.corner_normals
         for loop,source in zip(mesh.loops,tangents):
-            correction=tangent_correction(tuple(mesh.corner_normals[loop.index].vector),
+            correction=tangent_correction(tuple(normals[loop.index].vector),
                                           source,tuple(loop.tangent),loop.bitangent_sign)
             if correction is None:
                 invalid+=1;correction=(1.,0.,1.)
