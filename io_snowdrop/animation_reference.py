@@ -1,7 +1,7 @@
 """Lazy, conservative animation reference selection shared by import entry points."""
 from pathlib import Path, PurePosixPath
 import re
-from .anim_container import inspect_binding
+from .anim_container import animation_binding
 from .mmb24 import require, headers
 
 
@@ -38,7 +38,7 @@ def local_reference(paths, clip_path):
 
 def choose_reference(clip, bones, resolve):
     """Direct binding wins; consult the reference provider only on a mismatch."""
-    binding=inspect_binding(clip,bones)
+    binding=animation_binding(clip,bones)
     if binding.compatible:return None,None
     require(not binding.parent_conflicts,'Incompatible animation: shared bone parent conflicts; reference projection cannot repair these')
     reference=resolve() if resolve is not None else None

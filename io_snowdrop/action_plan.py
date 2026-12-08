@@ -3,7 +3,7 @@ import math
 import numpy as np
 from .mmb24 import require
 from .acl5 import open_clip, local_matrix
-from .anim_container import inspect_binding
+from .anim_container import inspect_binding, animation_binding
 from .affine_rig import matrix
 from .coordinates import axis_matrix, axis_determinant
 
@@ -58,7 +58,7 @@ def costume_projection(clip, bones, reference_bones):
 
 class ActionPlan:
     def __init__(self,clip,bones,rests,raw_axes=False, *, legacy_axes=False, reference_bones=None):
-        self.acl=open_clip(clip);self.binding=inspect_binding(clip,bones)
+        self.acl=open_clip(clip);self.binding=animation_binding(clip,bones,self.acl)
         self.excluded_reference=()
         if reference_bones is None:
             require(self.binding.compatible,'incompatible animation skeleton: '+str((self.binding.extra_source,self.binding.parent_conflicts)))

@@ -2,7 +2,7 @@ import struct
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace as N
-from io_snowdrop.anim_container import parse,inspect_binding,bind_locals
+from io_snowdrop.anim_container import parse,inspect_binding,bind_locals,animation_binding
 from io_snowdrop.mmb24 import FormatError
 
 
@@ -40,6 +40,28 @@ class AnimContainerTests(unittest.TestCase):
         c=parse(fixture());bones=[N(name='root',parent=-1),N(name='child',parent=-1)]
         self.assertEqual(inspect_binding(c,bones).parent_conflicts,(('child','root',None),))
         with self.assertRaisesRegex(FormatError,'incompatible'):bind_locals(c,bones,[1,2],[3,4])
+
+    def test_identity_wrappers(self):
+        clip=parse(fixture(('scene','grp_skeleton','root','child'),(-1,0,1,2)))
+        bones=[N(name='root',parent=-1),N(name='child',parent=0)]
+        acl=N(bones=4,frames=clip.frames,rate=clip.rate,states=[0]*12)
+        self.assertFalse(inspect_binding(clip,bones).compatible)
+        b=animation_binding(clip,bones,acl)
+        self.assertTrue(b.compatible)
+        self.assertEqual(b.source_to_target,(None,None,0,1))
+        self.assertEqual(b.identity_wrappers,('scene','grp_skeleton'))
+        acl.states[1]=2
+        self.assertFalse(animation_binding(clip,bones,acl).compatible)
+        acl.states[1]=1
+        self.assertFalse(animation_binding(clip,bones,acl).compatible)
+
+    def test_wrapper_does_not_hide_branch_or_internal_reparent(self):
+        bones=[N(name='root',parent=-1),N(name='child',parent=0)]
+        for names,parents in ((('scene','root','child','extra'),(-1,0,1,0)),
+                              (('root','wrapper','child'),(-1,0,1))):
+            clip=parse(fixture(names,parents))
+            acl=N(bones=len(names),frames=clip.frames,rate=clip.rate,states=[0]*(3*len(names)))
+            self.assertFalse(animation_binding(clip,bones,acl).compatible)
 
     def test_extra_source(self):
         c=parse(fixture());bones=[N(name='root',parent=-1)]

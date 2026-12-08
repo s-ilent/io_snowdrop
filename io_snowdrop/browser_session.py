@@ -110,7 +110,7 @@ class BrowserSession:
 
     def animation_info(self, path, bones=None, reference_model=None):
         """Read one selected clip, never scan or decode the entire clip catalogue."""
-        from .anim_container import parse, inspect_binding
+        from .anim_container import parse, animation_binding
         entry, _ = self.catalog.resolve(path)
         if entry is None or suffix(entry.path) != '.anim':
             raise ValueError('Select an ANIM clip')
@@ -123,9 +123,10 @@ class BrowserSession:
         clip = parse(self.catalog.read(entry))
         info = dict(frames=clip.frames, rate=clip.rate, duration=clip.duration, bones=len(clip.names))
         if bones is not None:
-            binding = inspect_binding(clip,bones)
+            binding = animation_binding(clip,bones)
             info.update(compatible=binding.compatible, extra_source=binding.extra_source,
-                        missing_target=binding.missing_target, parent_conflicts=binding.parent_conflicts)
+                        missing_target=binding.missing_target, parent_conflicts=binding.parent_conflicts,
+                        identity_wrappers=binding.identity_wrappers)
             if reference_model is not None:
                 from .action_plan import costume_projection
                 from .mmb24 import headers

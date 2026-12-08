@@ -65,6 +65,7 @@ class Binding:
     missing_target: tuple
     extra_source: tuple
     parent_conflicts: tuple
+    identity_wrappers: tuple = ()
 
     @property
     def compatible(self):return not self.extra_source and not self.parent_conflicts
@@ -86,6 +87,39 @@ def inspect_binding(clip,bones):
         sn=None if sp<0 else clip.names[sp];tn=None if tp<0 else names[tp]
         if sn!=tn:conflicts.append((clip.names[i],sn,tn))
     return Binding(mapping,missing,extra,tuple(conflicts))
+
+
+def animation_binding(clip,bones,acl=None):
+    """Permit only absent, identity-only ancestors of mapped target roots.
+
+    Extra branches, changed internal parents, and animated/nonidentity wrappers
+    remain incompatible. Track indices always refer to the original clip.
+    """
+    binding=inspect_binding(clip,bones)
+    if binding.compatible or not binding.extra_source:
+        return binding
+    mapping=binding.source_to_target
+    wrappers={i for i,j in enumerate(mapping) if j is None}
+    used=set()
+    for i,j in enumerate(mapping):
+        if j is None:continue
+        p=clip.parents[i]
+        target_parent=bones[j].parent
+        if target_parent<0:
+            while p>=0 and p in wrappers:
+                used.add(p);p=clip.parents[p]
+            if p>=0:return binding
+        elif p<0 or mapping[p]!=target_parent:
+            return binding
+    if used!=wrappers:return binding
+    if acl is None:
+        from .acl5 import open_clip
+        acl=open_clip(clip)
+    require((acl.bones,acl.frames,acl.rate)==(len(clip.names),clip.frames,clip.rate),
+            'ACL/ANIM dimensions disagree')
+    if any(tuple(acl.states[3*i:3*i+3])!=(0,0,0) for i in wrappers):
+        return binding
+    return Binding(mapping,binding.missing_target,(),(),tuple(clip.names[i] for i in sorted(wrappers)))
 
 
 def bind_locals(clip,bones,locals_,default_locals):

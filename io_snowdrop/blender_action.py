@@ -116,7 +116,8 @@ def import_action(context,rig,path, *, start=1.,activate=True,reference_model=No
         action['source_duration']=clip.duration;action['source_scene_fps']=fps
         used_clip=set(plan.lookup.values())
         action['source_missing_controls']=len(plan.defaulted_target)
-        action['source_binding_mode']='costume_projection' if reference_model is not None else 'strict'
+        action['source_binding_mode']='costume_projection' if reference_model is not None else 'identity_wrappers' if plan.binding.identity_wrappers else 'strict'
+        action['source_identity_wrappers']=json.dumps(plan.binding.identity_wrappers)
         action['source_defaulted_controls']=json.dumps(plan.defaulted_target)
         action['source_ignored_clip_controls']=json.dumps([name for i,name in enumerate(clip.names) if i not in used_clip])
         if reference_model is not None:

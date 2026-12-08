@@ -83,7 +83,7 @@ def animation_details(path, context):
     lines.append(f"{info['bones']} source bones")
     if bones is not None:
         if info['compatible']:
-            lines.append('Direct skeleton binding')
+            lines.append('Compatible: identity-only root wrappers omitted' if info.get('identity_wrappers') else 'Direct skeleton binding')
         elif info['parent_conflicts']:
             lines.append(f"Incompatible: {len(info['parent_conflicts'])} parent conflicts")
         else:

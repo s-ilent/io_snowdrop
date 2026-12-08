@@ -1,0 +1,21 @@
+# Murfey animation wrappers and Classic Rayman eyes
+
+User reports most Murfey animations fail and Classic Rayman's blinking is incorrect. Reviewed original WEST TOC and extracted available clips/graphs using the earlier experimental fixture checkout (MMB parser a8d500d090d335fad4673219a6f14f760e39bfc7, identical current ACL5/ANIM baseline blobs before the binding change).
+
+## Murfey (internal chr_murphy_01)
+
+The only MMB is steambot/baked/art/characters/chr_murphy_01/rig/chr_murphy_01_rig_realtime.mmb. Its complete 106116-byte header is in part 62; the remaining 2705016 geometry bytes are in missing part 236. Header-only audit with explicit TOC-declared size confirms 188 bones and seven sections. No fabricated geometry. There are 69 available ANIMs with filename prefix chr_murphy (other search results merely mention Murphy).
+
+62 clips have 190 bones: two source-only ancestors chr_murphy and grp_skeleton precede target root. All 188 target names are present, and the only parent discrepancy is root's absent wrapper parent. Both wrapper bones have ACL default flags for all three channels in every one of the 62 clips. All 7450 source frames sampled for the wrapper transforms: exact identity throughout. Three 188-bone clips bind directly and two 176-bone clips bind as subsets. One seven-bone clip is a separate cake prop animation and remains incompatible. The two-frame reference ANIM chr_murphy_01_rig_realtime.anim uses outer channel codes (0,0,0), unsupported by the existing parser; no codec change attempted.
+
+Implement general identity-only ancestor omission: every unmatched source bone must be on a chain above a mapped target root, all other shared parent identities must match, and ACL default flags must prove identity for the omitted channels. No name-specific exception, no dropped moving parents, no arbitrary extra branches or reparenting. Original clip and track ordinals remain unchanged. Browser compatibility, reference selection and ActionPlan use the same rule; Actions record omitted identities. Strict inspect_binding remains available, as does existing checked costume projection.
+
+Local results: 67/69 compatible (62 newly compatible), one unrelated prop rejected and one unsupported reference encoding. Independent source-vs-projected target global matrices at first/middle/last frames of all 62 newly accepted clips agree exactly. 16 targeted ANIM/ACL tests passed, including two additional tests for rejection of moving/nondefault wrappers, internal hierarchy changes and unrelated branches. The tested helper and test blobs are 24dac160ce0470e0ba0aa014f438fec55fe7aa13 and 3209d7d4a399f10cfbaf9358de7e9071ede1dfca. Blender UI and skinning on this model not executed; require part 236 or the extracted MMB.
+
+## Classic Rayman
+
+Original main and costume-shop gear BV2 graphs in part 16 contain prefab:Skeleton with six local/additive eye-control entries: rfx_L/R_pupil, rfx_L/R_up_eye, rfx_L/R_dn_eye. They do not simply alias ANIM names. The main graph has an eye direction group selecting def_L/R_eye relative to def_L/R_eye_eyeLid, matrix decomposition, a right-eye axis multiplication (-1,1,-1), spring nodes and radians-to-degrees conversion. A separate group takes left and right eye direction, uses GameTime, multiply, sin and two remap nodes, builds matrices and connects these outputs to the six bone inputs of prefab:Skeleton. In the main graph node 11994 output 16283 feeds all four eyelid bone slots (3001,3002,3004,3005); pupil matrices feed 3000 and 3003. This strongly indicates a procedural eyelid component, not a simple track rename. Exact time units, remap semantics, additive application and spring dynamics need confirmation. Do not invent them from raw BV2 scalar values. No eye animation production change yet.
+
+## Independent comparison
+
+Hunter v2.31 (https://dtzxporter.com/tools/hunter, page checked 2026-12-09) supports Retold, CAST model/animation export and graph decompilation. Useful independent comparisons: same raw Murfey clip + model (track names, roots, transforms at integer samples), Classic main and shop gear text exports and matching native graph operators. Hunter is not an authoritative runtime evaluator; graph decompilation does not necessarily implement procedural blink or retargeting. No Hunter execution or code reuse in this audit.

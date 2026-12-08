@@ -123,7 +123,13 @@ def open_clip(clip):
 
 def bound_locals(clip, acl, frame, bones, default_locals):
     """Evaluate integer sample and map only hierarchy-compatible source locals."""
-    from .anim_container import bind_locals
+    from .anim_container import animation_binding
     require((acl.bones,acl.frames,acl.rate)==(len(clip.names),clip.frames,clip.rate),
             'ACL/ANIM dimensions disagree')
-    return bind_locals(clip,bones,[local_matrix(*row) for row in acl.sample(frame)],default_locals)
+    binding=animation_binding(clip,bones,acl)
+    require(binding.compatible,'incompatible animation skeleton')
+    require(len(default_locals)==len(bones),'animation local count mismatch')
+    result=list(default_locals)
+    for target,row in zip(binding.source_to_target,acl.sample(frame)):
+        if target is not None:result[target]=local_matrix(*row)
+    return result
