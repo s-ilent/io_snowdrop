@@ -52,6 +52,19 @@ def capture(raw):
     except FormatError as exc:
         row['diagnostic'] = str(exc)
         return row
+    if clip.codecs==(3,6,3):
+        row['acl'] = {'version':10,'bones':acl.bones,'frames':acl.frames,'rate':acl.rate,
+                      'flags':acl.flags,
+                      'tracks':[{'index':i,'bone_index':i//3,
+                                 'channel':('rotation','translation','scale')[i%3],
+                                 'state':('default','constant','varying')[state],
+                                 **({'clip_range':acl.clip_ranges[i]} if state==2 else {'stored_vector':acl.values[i]})}
+                                for i,state in enumerate(acl.states)],
+                      'segments':[{'start':a,'end_exclusive':b,'pose_bits':bits,
+                                   'tracks':[{'index':i,'bits_per_component':k,'segment_range_or_constant':r} for i,k,r in tracks],
+                                   'payload_base64':_b64(payload)} for a,b,bits,payload,tracks in acl.segments]}
+        row['status']='acl_decoded'
+        return row
     ranges = iter(acl.ranges)
     tracks = []
     for i, (state, value) in enumerate(zip(acl.states, acl.values)):

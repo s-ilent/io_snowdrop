@@ -7,7 +7,7 @@ import uuid
 import zlib
 
 SCHEMA = 1
-DECODER_REVISION = '0.50.1+locpack1+rawanim1'
+DECODER_REVISION = '0.50.1+locpack1+rawanim1+acl10'
 
 
 def canonical(value):

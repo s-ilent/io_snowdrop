@@ -118,8 +118,12 @@ def open_clip(clip):
     if getattr(clip,'codecs',(2,5,2))==(0,0,0):
         from .raw_anim import RawSamples
         return RawSamples(clip)
-    require(getattr(clip,'codecs',(2,5,2))==(2,5,2),'ACL10 sample decoding not implemented')
-    acl=ACL5(clip.acl)
+    if getattr(clip,'codecs',(2,5,2))==(3,6,3):
+        from .acl10 import ACL10
+        acl=ACL10(clip.acl)
+    else:
+        require(getattr(clip,'codecs',(2,5,2))==(2,5,2),'unsupported sample codec')
+        acl=ACL5(clip.acl)
     require((acl.bones,acl.frames,acl.rate)==(len(clip.names),clip.frames,clip.rate),
             'ACL/ANIM dimensions disagree')
     return acl
