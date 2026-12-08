@@ -104,3 +104,46 @@ def decode(data, *, max_items=4_000_000):
     require(at==nw,'unconsumed BV2 record words')
     require(root&3==3 and 3<=root>>2<len(objects),'invalid BV2 root reference')
     return Document(tuple(strings),tuple(records),tuple(objects),root,flagged,nw)
+
+
+# Interpret only records with an explicit vector/quaternion value declaration.
+# Tag 48 also represents graph connections, so its global meaning is not float4.
+VECTOR_TYPES={'float2':(2,72,None),'float3':(3,56,64),
+              'float4':(4,40,None),'quaternion':(4,40,48)}
+
+
+def typed_vector(value_type, value):
+    import math
+    require(value_type in VECTOR_TYPES,'unsupported BV2 vector type')
+    width,full,compact=VECTOR_TYPES[value_type]
+    require(isinstance(value,Record) and len(value.words)==width and value.tag in (full,compact),
+            'invalid '+value_type+' constant')
+    if value.tag==full:
+        row=struct.unpack(f'<{width}f',struct.pack(f'<{width}I',*value.words))
+    else:
+        # Only nonnegative integral compact values have been verified in assets.
+        require(all(0<=x<=0x7fffffff for x in value.words),'unverified signed compact BV2 vector')
+        row=tuple(float(x) for x in value.words)
+    require(all(map(math.isfinite,row)),'nonfinite BV2 vector')
+    return row
+
+
+def typed_constants(document):
+    """Annotate explicit native constants without replacing source records."""
+    rows=[]
+    for i,obj in enumerate(document.objects):
+        if not isinstance(obj,Table):continue
+        try:
+            if obj.get('type')!='native:Constant':continue
+            kind=obj.get('valueType')
+            if not isinstance(kind,str) or kind not in VECTOR_TYPES:continue
+            value=obj.get('value')
+            row={'object_index':i,'value_type':kind}
+            if isinstance(value,Record):row.update(tag=value.tag,words=list(value.words))
+            try:row['value']=typed_vector(kind,value)
+            except FormatError as exc:row['diagnostic']=str(exc)
+            rows.append(row)
+        except FormatError:
+            # Ambiguous table keys remain available in the raw record view.
+            continue
+    return rows

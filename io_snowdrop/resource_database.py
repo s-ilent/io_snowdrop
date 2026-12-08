@@ -7,7 +7,7 @@ import uuid
 import zlib
 
 SCHEMA = 1
-DECODER_REVISION = '0.50.1+locpack1+rawanim1+acl10'
+DECODER_REVISION = '0.50.1+locpack1+rawanim1+acl10+bv2typed1'
 
 
 def canonical(value):
@@ -59,13 +59,14 @@ def decode_payload(path, raw, kind, options):
             doc = capture(raw)
             refs = doc.get('references', [])
         elif ext in GRAPH_EXTENSIONS:
-            from .bv2 import decode
+            from .bv2 import decode, typed_constants
             bv = decode(raw)
             refs = [dict(r, kind='dictionary_candidate') for r in candidates(bv)]
             doc = {'schema': 'snowdrop.bv2.source/1', 'status': 'decoded', 'root_word': bv.root_word,
                    'flagged_count': bv.flagged_count, 'word_count': bv.word_count,
                    'strings': [{'text':s.text,'flag':s.flag} for s in bv.strings],
-                   'records': [{'index':i,'tag':r.tag,'words':list(r.words)} for i,r in enumerate(bv.records,3)]}
+                   'records': [{'index':i,'tag':r.tag,'words':list(r.words)} for i,r in enumerate(bv.records,3)],
+                   'typed_constants': typed_constants(bv)}
             if ext in ('.manimsys','.manimsubsys'):
                 from .animation_system import index
                 try:doc['animation_graph'] = index(bv)

@@ -1,7 +1,6 @@
 """Native graph associations, with explicit passthrough-group tracing."""
 from dataclasses import dataclass
-import struct
-from .bv2 import Table, Record
+from .bv2 import Table, VECTOR_TYPES, typed_vector
 from .graph_bindings import graph_nodes, connections
 from .mmb24 import require
 
@@ -19,9 +18,9 @@ class FacialInput:
 def constant(node):
     require(node.get('type')=='native:Constant','expected native constant')
     value=node.get('value')
-    if node.get('valueType')=='float3':
-        require(isinstance(value,Record) and value.tag==56,'invalid float3 constant')
-        return struct.unpack('<3f',struct.pack('<3I',*value.words))
+    kind=node.get('valueType')
+    if isinstance(kind,str) and kind in VECTOR_TYPES:
+        return typed_vector(kind,value)
     return value
 
 

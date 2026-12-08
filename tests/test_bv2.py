@@ -1,6 +1,6 @@
 import struct
 import unittest
-from io_snowdrop.bv2 import decode, Table, Record, Special
+from io_snowdrop.bv2 import decode, Table, Record, Special, typed_vector, typed_constants
 from io_snowdrop.graph_bindings import blend_bindings
 from io_snowdrop.mmb24 import FormatError
 
@@ -23,6 +23,17 @@ class BV2Tests(unittest.TestCase):
         data=fixture([('key',1),('value',0),('',0)],[(48,[1,2,3,4]),(0,[4,1,0xfffffffc,0x3f800001,3,15,2,14])]);d=decode(data)
         self.assertEqual(d.root,Table((-1,1.,Special(0),Record(48,(1,2,3,4))),(('key','value'),)))
         self.assertEqual(d.records[-1].words[-1],14);self.assertEqual(d.strings[1].flag,0)
+
+    def test_contextual_vector_records(self):
+        self.assertEqual(typed_vector('float3',Record(64,(1,1,1))),(1.,1.,1.))
+        self.assertEqual(typed_vector('quaternion',Record(48,(0,0,0,1))),(0.,0.,0.,1.))
+        self.assertEqual(typed_vector('float2',Record(72,(0x3f800000,0xbf800000))),(1.,-1.))
+        with self.assertRaises(FormatError):typed_vector('float3',Record(48,(1,2,3,4)))
+        with self.assertRaises(FormatError):typed_vector('float3',Record(64,(0xffffffff,0,0)))
+        d=decode(fixture([('type',0),('native:Constant',0),('valueType',0),('float3',0),('value',0)],
+                         [(64,[1,1,1]),(0,[0,3,2,18,34,10,26,15])]))
+        self.assertEqual(typed_constants(d),[{'object_index':4,'value_type':'float3','tag':64,'words':[1,1,1],'value':(1.,1.,1.)}])
+        self.assertEqual(d.records[0],Record(64,(1,1,1)))
 
     def test_bounds_and_trailing(self):
         data=fixture([('key',1)],[(0,[0,1,2,4])])
