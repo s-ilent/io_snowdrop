@@ -22,6 +22,9 @@ class Clip:
     indices: tuple
     acl: bytes
     suffix: bytes
+    codecs: tuple = (2,5,2)
+    raw_banks: tuple = ()
+    raw_counts: tuple = ()
 
 
 def parse(data):
@@ -35,19 +38,40 @@ def parse(data):
     tag(b'ANIM')
     ver,rate,duration,frames,alloc,t,r,s,n,opaque=read('Iff7I')
     require(ver in (22,23) and 0<n<=65535 and 0<frames<=1000000 and math.isfinite(rate) and rate>0 and math.isfinite(duration) and duration>=0,'unsupported ANIM header')
-    require((t,r,s)==(2,5,2),'unsupported ANIM channel codecs')
+    codecs=(t,r,s)
+    require(codecs in ((2,5,2),(0,0,0),(3,6,3)),'unsupported ANIM channel codecs')
+    raw_counts=read('6I') if codecs==(0,0,0) else ()
     tag(b'TYPE');types=tuple(take(n));tag(b'PRNT');parents=read(f'{n}h')
     require(all(-1<=p<i for i,p in enumerate(parents)),'invalid ANIM parent ordering')
-    indices=[]
-    for k in (b'TRAI',b'ROTI',b'SCAI'):
-        tag(k);row=read(f'{n}H')
-        for bank in (0,1):
-            values=sorted(x&0x7fff for x in row if x!=65535 and x>>15==bank)
-            require(values==list(range(len(values))),'invalid ANIM track bank '+str(k))
-        indices.append(row)
-    size,=read('I');acl=bytes(take(size))
-    require(size>=16 and struct.unpack_from('<I',acl)[0]==size and struct.unpack_from('<I',acl,8)[0]==0xac10ac10 and struct.unpack_from('<H',acl,12)[0]==5,'unsupported ACL envelope')
-    tag(b'NAME');names=[]
+    indices=[];raw_banks=();acl=b''
+    if raw_counts:
+        # Animated T count is the outer header's final word. R/S counts
+        # precede constant T/R/S counts and the name byte length.
+        animated_counts=(opaque,*raw_counts[:2]);constant_counts=raw_counts[2:5]
+        require(all(c<=n for c in (*animated_counts,*constant_counts)),'raw ANIM bank count exceeds bone count')
+        constants=[];animated=[]
+        for k,count,width in zip((b'DTRA',b'DROT',b'DSCA'),constant_counts,(3,4,3)):
+            tag(k);constants.append(bytes(take(count*width*4)))
+        for c,(k,d,width) in enumerate(zip((b'TRAI',b'ROTI',b'SCAI'),(b'TRAD',b'ROTD',b'SCAD'),(3,4,3))):
+            tag(k);row=read(f'{n}H');indices.append(row)
+            for bank,count in enumerate((animated_counts[c],constant_counts[c])):
+                values=sorted(x&0x7fff for x in row if x!=65535 and x>>15==bank)
+                require(values==list(range(count)),'invalid raw ANIM track bank '+str(k))
+            tag(d);animated.append(bytes(take(animated_counts[c]*frames*width*4)))
+        raw_banks=(tuple(constants),tuple(animated))
+    else:
+        for k in (b'TRAI',b'ROTI',b'SCAI'):
+            tag(k);row=read(f'{n}H')
+            for bank in (0,1):
+                values=sorted(x&0x7fff for x in row if x!=65535 and x>>15==bank)
+                require(values==list(range(len(values))),'invalid ANIM track bank '+str(k))
+            indices.append(row)
+        size,=read('I');acl=bytes(take(size))
+        magic,version=(0xac10ac10,5) if codecs==(2,5,2) else (0xac11ac11,10)
+        require(size>=16 and struct.unpack_from('<I',acl)[0]==size and struct.unpack_from('<I',acl,8)[0]==magic and struct.unpack_from('<H',acl,12)[0]==version,'unsupported ACL envelope')
+        if codecs==(3,6,3):
+            require(size>=28 and acl[15]==12 and struct.unpack_from('<IIf',acl,16)==(n,frames,rate),'ACL10/ANIM dimensions disagree')
+    tag(b'NAME');names=[];name_start=pos
     for _ in range(n):
         start=pos
         while bytes(take(1))!=b'\0':require(pos-start<4096,'ANIM name too long')
@@ -55,8 +79,9 @@ def parse(data):
         except UnicodeDecodeError as exc:raise FormatError('invalid ANIM name encoding') from exc
         require(bool(name),'empty ANIM bone name');names.append(name)
     require(len(set(names))==n,'duplicate ANIM bone name')
+    if raw_counts:require(pos-name_start==raw_counts[-1],'raw ANIM name size mismatch')
     start=pos;tag(b'PART')
-    return Clip(ver,rate,duration,frames,alloc,opaque,types,parents,tuple(names),tuple(indices),acl,bytes(data[start:]))
+    return Clip(ver,rate,duration,frames,alloc,opaque,types,parents,tuple(names),tuple(indices),acl,bytes(data[start:]),codecs,raw_banks,raw_counts)
 
 
 @dataclass(frozen=True)

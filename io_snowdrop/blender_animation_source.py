@@ -40,6 +40,6 @@ class IMPORT_SCENE_OT_snowdrop_animation_source(bpy.types.Operator, ImportHelper
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
         status = txt['snowdrop_source_status']
-        self.report({'INFO'} if status == 'acl_decoded' else {'WARNING'},
+        self.report({'INFO'} if status in ('acl_decoded','raw_banks_decoded') else {'WARNING'},
                     f'Archived {txt.name}: {status}')
         return {'FINISHED'}

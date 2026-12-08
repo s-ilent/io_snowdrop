@@ -30,13 +30,23 @@ def capture(raw):
     row['envelope'] = {'version': clip.version, 'rate': clip.rate,
                        'duration': clip.duration, 'frames': clip.frames,
                        'allocation_hint': clip.allocation_hint, 'opaque': clip.opaque,
-                       'channel_codecs': [2, 5, 2],
+                       'channel_codecs': list(clip.codecs),
                        'bones': [{'index': i, 'name': name, 'parent': clip.parents[i],
                                   'type': clip.types[i], 'translation_selector': clip.indices[0][i],
                                   'rotation_selector': clip.indices[1][i],
                                   'scale_selector': clip.indices[2][i]}
                                  for i, name in enumerate(clip.names)],
                        'acl_size': len(clip.acl), 'part_suffix_base64': _b64(clip.suffix)}
+    if clip.raw_banks:
+        row['raw_banks'] = {'header_counts': list(clip.raw_counts),
+                            'channels': ['translation','rotation','scale'],
+                            'animated_order': 'frame_major',
+                            'constant_base64': [_b64(b) for b in clip.raw_banks[0]],
+                            'animated_base64': [_b64(b) for b in clip.raw_banks[1]]}
+        row['status'] = 'raw_banks_decoded'
+        return row
+    if clip.codecs==(3,6,3):
+        row['compressed_tracks']={'version':10,'payload_base64':_b64(clip.acl)}
     try:
         acl = open_clip(clip)
     except FormatError as exc:

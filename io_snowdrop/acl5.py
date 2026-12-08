@@ -115,6 +115,10 @@ def local_matrix(rotation, translation, scale):
 
 def open_clip(clip):
     """Validate ACL dimensions against the outer Snowdrop clip envelope."""
+    if getattr(clip,'codecs',(2,5,2))==(0,0,0):
+        from .raw_anim import RawSamples
+        return RawSamples(clip)
+    require(getattr(clip,'codecs',(2,5,2))==(2,5,2),'ACL10 sample decoding not implemented')
     acl=ACL5(clip.acl)
     require((acl.bones,acl.frames,acl.rate)==(len(clip.names),clip.frames,clip.rate),
             'ACL/ANIM dimensions disagree')
