@@ -10,18 +10,28 @@ from io_snowdrop.rig import source_globals,skin_positions,names_for,shared_skele
 from io_snowdrop.affine_rig import build_plan
 import numpy as np
 
-paths=[Path(p) for p in sys.argv[sys.argv.index('--')+1:]]
+args=sys.argv[sys.argv.index('--')+1:]
+raw_axes='--raw-axes' in args
+compensated='--compensate-scale' in args
+paths=[Path(p) for p in args if p not in ('--raw-axes','--compensate-scale')]
 assert paths,'supply at least one MMB'
 bpy.ops.wm.read_factory_settings(use_empty=True)
-col,rig,_=import_models(bpy.context,paths,rig_mode='affine')
+col,rig,_=import_models(bpy.context,paths,raw_axes=raw_axes,rig_mode='affine_compensated' if compensated else 'affine')
 source={};decoded=[]
 for p in paths:
     bones,aux,meshes=decode(p.read_bytes(),lod_mode='logical')
     decoded.append((p,bones,aux,meshes))
-    for m in meshes:source[str(p),m.name]=m,source_globals(bones)
-axis=Matrix(((-1,0,0),(0,0,-1),(0,1,0)))
+    if compensated:
+        from io_snowdrop.affine_rig import compose_pose,matrix
+        g=[]
+        for bone in bones:
+            local=matrix(bone.matrix)
+            g.append(local if bone.parent<0 else compose_pose(g[bone.parent],local,True))
+    else:g=source_globals(bones)
+    for m in meshes:source[str(p),m.name]=m,g
+axis=Matrix.Identity(3) if raw_axes else Matrix(((-1,0,0),(0,0,-1),(0,1,0)))
 bones=shared_skeleton(decoded)
-nodes,_,_=build_plan(bones,[m for _,_,_,ms in decoded for m in ms],names_for(bones))
+nodes,_,_=build_plan(bones,[m for _,_,_,ms in decoded for m in ms],names_for(bones),compensate_scale=compensated)
 basis=axis.to_4x4();errors=[]
 for n in nodes:
     expected=basis@Matrix(n.rest.tolist())@basis.inverted()

@@ -1,5 +1,6 @@
 """Native Blender mesh, neutral bind-space rig, morph and material adapter."""
 import json
+import math
 from pathlib import Path
 import bpy
 from .jsontext import json_text
@@ -188,9 +189,15 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         for i,m in enumerate(mats):
             e=arm.edit_bones.new(rig_names[i]);edits.append(e); require(e.name==rig_names[i],'bone name collision')
             # Blender stores head/tail in float32 and reconstructs the rest axis.
-            # A 2 mm display bone loses orientation at ordinary character offsets.
-            # Use the longer axis-aligned display length measured by the native gate.
-            e.head=m.translation;e.tail=e.head+m.to_3x3()@Vector((0,.05,0));e.matrix=m;e.length=.05
+            # Set the final endpoints first. Near -Y, even tiny rounding changes
+            # the zero-roll frame; matrix assignment followed by length changes
+            # can leave a stale roll relative to the actual stored direction.
+            target=m.to_3x3()
+            e.head=m.translation;e.tail=e.head+target@Vector((0,.05,0))
+            e.roll=0.
+            zero=e.matrix.to_3x3()
+            z=target.col[2]
+            e.roll=math.atan2(z.dot(zero.col[0]),z.dot(zero.col[2]))
         for i,p in enumerate(parents):
             if p>=0:edits[i].parent=edits[p]
         bpy.ops.object.mode_set(mode='OBJECT')
@@ -225,7 +232,10 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
             for n,expected in zip(nodes,expected_poses):
                 actual=evaluated.pose.bones[n.name].matrix
                 target=basis@Matrix(expected.tolist())@basis.inverted()
-                require(max(abs(actual[i][j]-target[i][j]) for i in range(4) for j in range(4))<1e-4,'affine pose validation failed: '+n.name)
+                error=max(abs(actual[i][j]-target[i][j]) for i in range(4) for j in range(4))
+                if error>=1e-4:
+                    rest_error=max(abs(arm.bones[n.name].matrix_local[i][j]-mats[rig_names.index(n.name)][i][j]) for i in range(4) for j in range(4))
+                    require(False,f'affine pose validation failed: {n.name} (pose error {error:.6g}, rest error {rest_error:.6g}, axes {axis_convention(raw_axes)}, mode {rig_mode})')
             rig['snowdrop_rig_mode']='Experimental source-pose controls and per-bind deform chains'
             rig['source_scale_inheritance']='NONE' if compensate_scale else 'FULL'
             rig['source_control_count']=len(bones)
