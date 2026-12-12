@@ -2,7 +2,7 @@
 
 Blender ships NumPy. The plan is independent of bpy and uses row-major matrices.
 All dynamic controls are TRS; constant affine bind corrections can require two
-TRS factors. The native adapter must use full parent-scale inheritance.
+TRS factors. Deform helpers always use full parent-scale inheritance.
 """
 from dataclasses import dataclass
 import numpy as np
@@ -19,6 +19,7 @@ class Node:
     basis: np.ndarray
     deform: bool
     source_index: int
+    compensate_scale: bool = False
 
 
 def matrix(raw):
@@ -54,7 +55,24 @@ def factors(m):
     return a,b
 
 
-def build_plan(bones,meshes,names):
+def compose_pose(parent,local,compensate_scale=False):
+    """Blender NONE on a nonsingular TRS parent: scale affects the pivot only.
+
+    The compensated hierarchy has orthogonal columns at each control (up to
+    float error). Signed axes are retained. Do not approximate sheared or
+    singular parents in this reference evaluator.
+    """
+    result=parent@local
+    if compensate_scale:
+        linear=parent[:3,:3];length=np.linalg.norm(linear,axis=0)
+        require(np.min(length)>1e-12,'singular compensated parent')
+        unit=linear/length
+        require(np.max(np.abs(unit.T@unit-np.eye(3)))<1e-4,'sheared compensated parent')
+        result[:3,:3]=unit@local[:3,:3]
+    return result
+
+
+def build_plan(bones,meshes,names, *, compensate_scale=False):
     """Return nodes, one bone-index -> deform-node map per mesh, source globals.
 
     Dynamic controls have source-global rigid rests. Every distinct palette bind
@@ -64,10 +82,10 @@ def build_plan(bones,meshes,names):
     nodes=[];globals_=[];used=set(names);cache={};maps=[]
     for i,(bone,name) in enumerate(zip(bones,names)):
         p=bone.parent;require(-1<=p<i,'invalid hierarchy')
-        local=matrix(bone.matrix);g=local if p<0 else globals_[p]@local
+        local=matrix(bone.matrix);g=local if p<0 else compose_pose(globals_[p],local,compensate_scale)
         r=frame(g);basis=np.linalg.inv(r)@(local if p<0 else nodes[p].rest@local)
         require(trs_error(basis)<=TOL,'source control requires shear: '+name)
-        nodes.append(Node(name,p,r,basis,False,i));globals_.append(g)
+        nodes.append(Node(name,p,r,basis,False,i,compensate_scale));globals_.append(g)
     def unique():
         j=len(nodes);name=f'SD_deform_{j:05d}'
         while name in used:name+='x'
@@ -92,10 +110,12 @@ def build_plan(bones,meshes,names):
 
 
 def evaluate(nodes, bases=None):
-    """Blender FULL-inheritance pose relation and armature skin matrices."""
+    """Blender pose relation and armature skin matrices for planned inheritance."""
     poses=[];skin=[]
     for i,n in enumerate(nodes):
         b=n.basis if bases is None else bases[i]
-        p=n.rest@b if n.parent<0 else poses[n.parent]@np.linalg.inv(nodes[n.parent].rest)@n.rest@b
+        if n.parent<0:p=n.rest@b
+        elif n.compensate_scale:p=compose_pose(poses[n.parent],np.linalg.inv(nodes[n.parent].rest)@n.rest@b,True)
+        else:p=poses[n.parent]@np.linalg.inv(nodes[n.parent].rest)@n.rest@b
         poses.append(p);skin.append(p@np.linalg.inv(n.rest))
     return poses,skin

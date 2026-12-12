@@ -43,9 +43,11 @@ def rig_controls(rig):
     raw_axes=bool(rig['source_raw_axes'])
     axis=np.eye(4);axis[:3,:3]=axis_matrix(raw_axes,rig_uses_legacy_axes(rig))
     bones=[];rests=[]
+    inheritance=rig.get('source_scale_inheritance','FULL')
+    require(inheritance in ('FULL','NONE'),'unknown source scale inheritance')
     for b in controls:
         require(b.parent is None or b.parent.name in names,'source control parent is a helper')
-        require(not b.use_deform and b.inherit_scale=='FULL' and b.use_inherit_rotation and b.use_local_location,
+        require(not b.use_deform and b.inherit_scale==inheritance and b.use_inherit_rotation and b.use_local_location,
                 'source control inheritance was modified: '+b.name)
         require(rig.pose.bones[b.name].rotation_mode=='QUATERNION','source control rotation mode was modified: '+b.name)
         rest=np.array(b['source_rest_global']).reshape(4,4)
@@ -112,6 +114,7 @@ def import_action(context,rig,path, *, start=1.,activate=True,reference_model=No
         action.use_fake_user=True
         action['source_path']=str(path);action['source_sha256']=hashlib.sha256(raw).hexdigest()
         action['source_axis_convention']=axis_convention(raw_axes,legacy_axes)
+        action['source_scale_inheritance']=rig.get('source_scale_inheritance','FULL')
         action['source_rate']=clip.rate;action['source_samples']=clip.frames
         action['source_duration']=clip.duration;action['source_scene_fps']=fps
         used_clip=set(plan.lookup.values())

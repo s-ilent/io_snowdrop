@@ -34,6 +34,23 @@ class AffineRigTests(unittest.TestCase):
         np.testing.assert_allclose(skin[maps[0][1]],changed@r@ib,atol=1e-12)
         np.testing.assert_allclose(skin[maps[1][1]],changed@r@tx(2),atol=1e-12)
 
+    def test_compensated_controls_keep_helper_scale(self):
+        parent=np.diag([2.,3.,4.,1.]);child=tx(.5);child[:3,:3]=[[0,-2,0],[1,0,0],[0,0,1]]
+        bones=[N(parent=-1,matrix=raw(parent)),N(parent=0,matrix=raw(child))]
+        ib=tx(.25);ib[0,1]=.2
+        nodes,maps,g=build_plan(bones,[N(name='mesh',palette=[(raw(ib),1)])],['root','child'],compensate_scale=True)
+        wanted=child.copy();wanted[:3,3]=[1,0,0]
+        poses,skin=evaluate(nodes)
+        np.testing.assert_allclose(g[1],wanted,atol=1e-12)
+        np.testing.assert_allclose(poses[1],wanted,atol=1e-12)
+        np.testing.assert_allclose(skin[maps[0][1]],wanted@ib,atol=1e-12)
+        self.assertTrue(all(n.compensate_scale for n in nodes[:2]))
+        self.assertFalse(any(n.compensate_scale for n in nodes[2:]))
+        changed=np.diag([5.,6.,7.,1.]);bases=[n.basis.copy() for n in nodes];bases[0]=np.linalg.inv(nodes[0].rest)@changed
+        wanted[0,3]=2.5
+        _,skin=evaluate(nodes,bases)
+        np.testing.assert_allclose(skin[maps[0][1]],wanted@ib,atol=1e-12)
+
     def test_conflicting_bind_inside_mesh_rejected(self):
         bones=[N(parent=-1,matrix=raw(np.eye(4)))];mesh=N(name='a',palette=[(raw(tx(1)),0),(raw(tx(2)),0)])
         with self.assertRaisesRegex(FormatError,'conflicting inverse binds within mesh'):build_plan(bones,[mesh],['root'])

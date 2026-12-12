@@ -410,7 +410,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
     native_graph: StringProperty(name='Native visuals graph override',subtype='FILE_PATH')
     pack_textures: BoolProperty(name='Pack textures',default=False)
     reconstruct_topology: BoolProperty(name='Reconstruct connected topology',description='Join compatible split boundary vertices for editing; disable to retain source render vertex indices. Does not disable normal-map correction',default=True)
-    rig_mode: EnumProperty(name='Rig mode',items=[('auto','Automatic (prefer neutral bind)','Use neutral bind if possible; otherwise use source pose. Animation support depends on the resulting rig'),('bind','Neutral bind (no imported Actions)','Require consistent neutral bind-space rig'),('affine','Source pose (animation-ready)','Source controls and per-bind deform chains; supports imported skeletal Actions')],default='affine')
+    rig_mode: EnumProperty(name='Rig mode',items=[('auto','Automatic (prefer neutral bind)','Use neutral bind if possible; otherwise use source pose. Animation support depends on the resulting rig'),('bind','Neutral bind (no imported Actions)','Require consistent neutral bind-space rig'),('affine','Source pose (animation-ready)','Source controls and per-bind deform chains; supports imported skeletal Actions'),('affine_compensated','Source pose (compensated scale)','Experimental: do not inherit parent scale on source controls; preserve scaled joint positions and full scale on deform helpers')],default='affine')
     target_name: StringProperty(name='Target armature')
     start: FloatProperty(name='Start frame',default=1.)
     activate: BoolProperty(name='Activate Action',default=True)

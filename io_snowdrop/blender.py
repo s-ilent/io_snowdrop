@@ -7,7 +7,7 @@ from bpy.props import BoolProperty, CollectionProperty, IntProperty, StringPrope
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Matrix, Vector
 from .mmb24 import decode, FormatError, require
-from .rig import rest_frames,names_for,shared_skeleton,merged_auxiliary,auxiliary_inverse_binds
+from .rig import rest_frames,names_for,shared_skeleton,merged_auxiliary,auxiliary_inverse_binds,source_globals
 from .assembly import assemble
 from .presentation import blender_uv,blender_tangent,blender_triangles,bone_categories,alternate_sections,TextureLookup
 from .coordinates import axis_matrix, axis_convention
@@ -123,7 +123,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         rig_diagnostics.append('Compatible skeleton remap: '+merge_report['anchor'])
     all_meshes=[m for _,_,_,meshes in decoded for m in meshes]
     require(bool(all_meshes),'No mesh sections mapped at the requested LOD')
-    require(rig_mode in ('auto','bind','affine'),'invalid rig mode')
+    require(rig_mode in ('auto','bind','affine','affine_compensated'),'invalid rig mode')
     bind_result=None
     if rig_mode=='auto':
         if native_facial:
@@ -135,11 +135,12 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
             except FormatError as exc:
                 rig_mode='affine'
                 rig_diagnostics.append('Neutral bind unavailable; using source-pose rig: '+str(exc))
-    require(not native_facial or (rig_mode=='affine' and native_graph and morphs),'native facial drivers require source-pose rig, native visuals graph and morph targets')
+    require(not native_facial or (rig_mode=='affine' and native_graph and morphs),'native facial drivers require full-inheritance source-pose rig, native visuals graph and morph targets')
+    compensate_scale=rig_mode=='affine_compensated'
     names=names_for(bones);nodes=None;mesh_maps={}
-    if rig_mode=='affine':
+    if rig_mode in ('affine','affine_compensated'):
         from .affine_rig import build_plan,evaluate
-        nodes,maps,default=build_plan(bones,all_meshes,names)
+        nodes,maps,default=build_plan(bones,all_meshes,names,compensate_scale=compensate_scale)
         frames=[n.rest.tolist() for n in nodes];exact=default;binds={}
         mesh_maps={id(m):mp for m,mp in zip(all_meshes,maps)}
         expected_poses,_=evaluate(nodes)
@@ -147,6 +148,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
     else:
         frames,exact,default,binds=bind_result if bind_result is not None else rest_frames(bones,all_meshes)
         rig_names=names;parents=[b.parent for b in bones]
+    reference_globals=source_globals(bones) if compensate_scale else default
     root=Path(textures) if textures else decoded[0][0].parent
     require(root.is_dir(),'texture root does not exist'); mapfile=root/'snowdrop_materials.json'
     mapping=json.loads(mapfile.read_text(encoding='utf-8')) if mapfile.is_file() else {}
@@ -196,7 +198,8 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         for i,b in enumerate(bones):
             bone=arm.bones[names[i]];bone['source_index']=i;bone['source_name']=b.name;bone['source_local_matrix']=list(b.matrix);bone['source_rest_global']=[v for row in frames[i] for v in row]
             if nodes is None:bone['source_bind_global']=[v for row in exact[i] for v in row]
-            bone['source_reference_global']=[v for row in default[i] for v in row]
+            bone['source_reference_global']=[v for row in reference_globals[i] for v in row]
+            if compensate_scale:bone['snowdrop_presentation_global']=[v for row in default[i] for v in row]
             if i in binds:bone['source_inverse_bind']=[v for row in binds[i] for v in row]
             if i not in binds and i in auxiliary:bone['source_auxiliary_inverse']=[v for row in auxiliary[i] for v in row]
         collections={}
@@ -211,7 +214,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         else:
             helpers=arm.collections.new('Snowdrop deform helpers')
             for i,n in enumerate(nodes):
-                bone=arm.bones[n.name];bone.use_deform=n.deform;bone.inherit_scale='FULL';bone.use_inherit_rotation=True;bone.use_local_location=True
+                bone=arm.bones[n.name];bone.use_deform=n.deform;bone.inherit_scale='NONE' if n.compensate_scale else 'FULL';bone.use_inherit_rotation=True;bone.use_local_location=True
                 if i>=len(bones):
                     helpers.assign(bone);bone['source_index']=n.source_index
                 pb=rig.pose.bones[n.name];pb.rotation_mode='QUATERNION'
@@ -224,6 +227,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                 target=basis@Matrix(expected.tolist())@basis.inverted()
                 require(max(abs(actual[i][j]-target[i][j]) for i in range(4) for j in range(4))<1e-4,'affine pose validation failed: '+n.name)
             rig['snowdrop_rig_mode']='Experimental source-pose controls and per-bind deform chains'
+            rig['source_scale_inheritance']='NONE' if compensate_scale else 'FULL'
             rig['source_control_count']=len(bones)
             for name in names:arm.bones[name]['source_control']=True
         for section in sections:
@@ -317,6 +321,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         col['snowdrop_preview_profile']=str(preview_profile) if preview_profile else 'legacy' if profile else 'none'
         col['snowdrop_reconstruct_topology']=bool(reconstruct_topology)
         col['source_rig_mode']=rig_mode
+        if nodes is not None:col['source_scale_inheritance']=rig['source_scale_inheritance']
         col['source_axis_convention']=axis_convention(raw_axes)
         if merge_report is not None:col['source_skeleton_merge']=json.dumps(merge_report,allow_nan=False)
         col['source_lod_mode']=lod_mode;col['source_requested_lod']=lod
@@ -345,7 +350,7 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     files:CollectionProperty(type=bpy.types.OperatorFileListElement);directory:StringProperty(subtype='DIR_PATH')
     lod_mode:EnumProperty(name='LOD selection',items=[('logical','Logical','Use each mesh packed logical LOD map'),('physical','Physical','Select a physical record, clamping shorter sections')],default='logical')
     lod:IntProperty(name='LOD',default=0,min=0,max=7)
-    rig_mode:EnumProperty(name='Rig mode',items=[('auto','Automatic (prefer neutral bind)','Use neutral bind if possible; otherwise use source pose. Animation support depends on the resulting rig'),('bind','Neutral bind (no imported Actions)','Require consistent neutral bind-space rig'),('affine','Source pose (animation-ready)','Source controls and per-bind deform chains; supports imported skeletal Actions')],default='affine')
+    rig_mode:EnumProperty(name='Rig mode',items=[('auto','Automatic (prefer neutral bind)','Use neutral bind if possible; otherwise use source pose. Animation support depends on the resulting rig'),('bind','Neutral bind (no imported Actions)','Require consistent neutral bind-space rig'),('affine','Source pose (animation-ready)','Source controls and per-bind deform chains; supports imported skeletal Actions'),('affine_compensated','Source pose (compensated scale)','Experimental: do not inherit parent scale on source controls; preserve scaled joint positions and full scale on deform helpers')],default='affine')
     compatible_skeletons:BoolProperty(name='Merge compatible skeleton subsets',description='Allow unique-name subset/superset skeletons with matching parents and roundoff-equivalent transforms; reject real pose differences',default=True)
     morphs:BoolProperty(name='Experimental morph targets',default=True)
     deduplicate:BoolProperty(name='Deduplicate identical sections',default=True)
