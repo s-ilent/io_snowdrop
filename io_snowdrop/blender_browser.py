@@ -1,4 +1,5 @@
 """Native Blender import dialog. All Blender API calls stay on the main thread."""
+import json
 from pathlib import Path, PurePosixPath
 import bpy
 from bpy.props import (BoolProperty, CollectionProperty, EnumProperty,
@@ -407,7 +408,8 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
         ('extract','Extract','Extract checked files only'),
         ('inspect','Inspect active resource','Store the active row and inspect its decoded source in a Blender Text')])
     textures: StringProperty(name='Texture directory override',subtype='DIR_PATH')
-    native_graph: StringProperty(name='Native visuals graph override',subtype='FILE_PATH')
+    native_graph: StringProperty(name='Native visuals/gear graph override',subtype='FILE_PATH')
+    auto_materials: BoolProperty(name='Discover native materials',default=True)
     pack_textures: BoolProperty(name='Pack textures',default=False)
     reconstruct_topology: BoolProperty(name='Reconstruct connected topology',description='Join compatible split boundary vertices for editing; disable to retain source render vertex indices. Does not disable normal-map correction',default=True)
     rig_mode: EnumProperty(name='Rig mode',items=[('auto','Automatic (prefer neutral bind)','Use neutral bind if possible; otherwise use source pose. Animation support depends on the resulting rig'),('bind','Neutral bind (no imported Actions)','Require consistent neutral bind-space rig'),('affine','Source pose (animation-ready)','Source controls and per-bind deform chains; supports imported skeletal Actions'),('affine_compensated','Source pose (compensated scale)','Experimental: do not inherit parent scale on source controls; preserve scaled joint positions and full scale on deform helpers')],default='affine')
@@ -454,7 +456,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
         if self.action=='import':
             layout.label(text='Only checked MMB files are imported. Keep unrelated variants separate.')
             layout.prop(self,'rig_mode');layout.prop(self,'reconstruct_topology')
-            layout.prop(self,'textures');layout.prop(self,'native_graph');layout.prop(self,'pack_textures')
+            layout.prop(self,'textures');layout.prop(self,'auto_materials');layout.prop(self,'native_graph');layout.prop(self,'pack_textures')
         missing=[r for r in _plan['rows'] if r['path'] in _plan['preferred_models'] and r['status']!='ready']
         if missing:layout.label(text=f'{len(missing)} suggested models unavailable; no partial family preselected.',icon='ERROR')
         for diagnostic in _plan['diagnostics'][:3]:
@@ -513,22 +515,19 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
             elif self.action=='import':
                 from .blender import import_models
                 paths=[safe_output(root,successes[p]['output']) for p in models]
-                # Only use a common existing adjacent texture directory. Native
-                # graph selection remains explicit; no guessed graph binding.
-                texture_dirs={p.parent.parent/'textures' for p in paths}
                 textures=bpy.path.abspath(self.textures) if self.textures else ''
-                if not textures and len(texture_dirs)==1:
-                    directory=next(iter(texture_dirs))
-                    if directory.is_dir():textures=str(directory)
+                graphs=[safe_output(root,successes[p]['output']) for p in chosen
+                        if suffix(p) in ('.mcompoundnode','.mgraphobject')]
                 col,rig,warnings=import_models(context,paths,textures=textures,
                     rig_mode=self.rig_mode,compatible_skeletons=True,resource_root=str(root),
                     native_graph=bpy.path.abspath(self.native_graph) if self.native_graph else '',
                     pack_textures=self.pack_textures,use_legacy_preview=True,
-                    reconstruct_topology=self.reconstruct_topology)
+                    reconstruct_topology=self.reconstruct_topology,auto_materials=self.auto_materials,material_graphs=graphs)
                 for obj in context.selected_objects:obj.select_set(False)
                 if rig is not None:
                     rig.select_set(True);context.view_layer.objects.active=rig
-                self.report({'INFO'},f'Imported {col.name}; {len(warnings)} diagnostics')
+                summary=json.loads(col['source_material_summary']);loaded=sum(bool(r['image_roles']) for r in summary)
+                self.report({'WARNING'} if warnings else {'INFO'},f'Imported {col.name}; {loaded}/{len(summary)} textured sections; {len(warnings)} diagnostics')
             else:
                 self.report({'INFO'},f'{len(successes)} files ready in {root}')
             invalidate_plan()

@@ -35,9 +35,10 @@ def alternate_sections(sections, profile=None):
 
 class TextureLookup:
     """Resolve exact relative names first, then unique basename; never escape root."""
-    def __init__(self, root):
+    def __init__(self, root, *, strict_resource_paths=False):
         self.root=Path(root).resolve()
         self.index=None
+        self.strict_resource_paths=strict_resource_paths
 
     def _matches(self, candidate):
         if candidate.is_file():
@@ -51,13 +52,31 @@ class TextureLookup:
         if exact:return exact
         return [p for name,paths in self.index.items() if name.casefold()==candidate.name.casefold() for p in paths]
 
+    def _casefold_path(self, candidate):
+        # Resolve original resource spelling across case-sensitive hosts.
+        current=self.root
+        for part in candidate.relative_to(self.root).parts:
+            if not current.is_dir():return None
+            matches=[p for p in current.iterdir() if p.name.casefold()==part.casefold()]
+            if len(matches)!=1:return None
+            current=matches[0]
+            if not current.resolve().is_relative_to(self.root):return None
+        return current.resolve() if current.is_file() else None
+
     def resolve(self, filename):
         require(isinstance(filename,str) and bool(filename),'invalid texture filename')
         candidate=(self.root/filename).resolve()
         require(candidate.is_relative_to(self.root),'material path outside texture root')
-        matches=self._matches(candidate)
-        if not matches and candidate.suffix.lower()=='.dds':
-            converted=candidate.with_suffix('.png').resolve()
+        if candidate.is_file():return candidate
+        converted=candidate.with_suffix('.png').resolve() if candidate.suffix.lower()=='.dds' else None
+        if converted is not None:
             require(converted.is_relative_to(self.root),'material path outside texture root')
-            matches=self._matches(converted)
+            if converted.is_file():return converted
+        for path in (candidate,converted):
+            if path is not None:
+                folded=self._casefold_path(path)
+                if folded is not None:return folded
+        if self.strict_resource_paths and '/' in filename:return None
+        matches=self._matches(candidate)
+        if not matches and converted is not None:matches=self._matches(converted)
         return matches[0] if len(matches)==1 else None

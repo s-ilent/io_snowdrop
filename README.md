@@ -6,7 +6,7 @@ Experimental source-driven Blender importer and standalone SDF resource browser,
 
 Requires Blender 4.5 or newer. Download the repository, zip the **io_snowdrop/** directory (including its profiles subdirectory) at the archive root, then install that ZIP using Blender's Install from Disk and enable Snowdrop Blender Tools. Restart Blender after updating.
 
-The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.10.
+The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.11.
 
 ## Import a character
 
@@ -55,3 +55,7 @@ Research credits: Gh0stblade and Petrgold's original Rabbids Noesis importer; Sn
 ## Experimental Blender archive browser
 
 The new **File > Import > Snowdrop Asset Browser (SDF)** dialog uses the same backend as the standalone extractor. It needs a Zstandard decoder inside Blender. A local Windows x64 / Blender 4.5 extension build helper is documented in [the browser guide](docs/BLENDER_BROWSER.md). This prototype is not yet native-tested; ordinary extracted-file import and the standalone extractor remain available.
+
+### Automatic native materials
+
+See [Automatic material discovery](research/automatic_material_discovery_v05011.md) for archive-browser and extracted-model workflows, diagnostics and validation.

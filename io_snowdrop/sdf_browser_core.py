@@ -212,7 +212,16 @@ class Catalog:
         marks=','.join('?' for _ in exts)
         sql=f'SELECT path FROM files WHERE ext IN ({marks}) AND (substr(folded,1,?)=? OR (length(?)>=5 AND instr(folded,?)>0)) ORDER BY path LIMIT ?'
         rows=self.db.execute(sql,(*exts,len(prefix),prefix.casefold(),token,token,MAX_PLAN+1)).fetchall()
-        return [r[0] for r in rows[:MAX_PLAN]],len(rows)>MAX_PLAN
+        paths=[r[0] for r in rows[:MAX_PLAN]]
+        if character:
+            # Gear graphs frequently use skn_ rather than chr_. These are
+            # discovery candidates; exact ModelFile/MeshName targets decide use.
+            family=character.casefold().removeprefix('chr_').removeprefix('her_')
+            for basename in (f'skn_{family}.mgraphobject',f'skn_{family}_costumeshop.mgraphobject'):
+                tail='/'+basename
+                gear=self.db.execute("SELECT path FROM files WHERE ext='.mgraphobject' AND substr(folded,-?)=? ORDER BY path LIMIT 3",(len(tail),tail)).fetchall()
+                paths.extend(r[0] for r in gear if r[0] not in paths)
+        return paths[:MAX_PLAN],len(rows)>MAX_PLAN or len(paths)>MAX_PLAN
 
     def part(self, part):
         if part not in self.parts:
