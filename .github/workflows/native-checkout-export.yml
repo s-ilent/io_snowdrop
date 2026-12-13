@@ -1,0 +1,21 @@
+name: Package source for native regression
+on:
+  push:
+    branches: [tools/native-checkout-export]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 769ab481dba84a0eff52621bbd5404d9c89428bc
+          persist-credentials: false
+      - run: git archive --format=zip --prefix=io_snowdrop/ --output=io_snowdrop-769ab48.zip HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: io_snowdrop-769ab48
+          path: io_snowdrop-769ab48.zip
+          retention-days: 1
