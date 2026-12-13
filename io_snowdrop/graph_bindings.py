@@ -25,9 +25,12 @@ def graph_nodes(graph):
         require(isinstance(node,Table),'invalid graph node');result[key]=node
     states=graph.get('sharedStates'); by_id=graph.get('sharedStatesById')
     if by_id is not None:
-        require(isinstance(by_id,Table) and not by_id.array,'invalid shared states')
-        for key,index in by_id.pairs:
-            require(isinstance(key,int) and key not in result,'invalid shared state mapping')
+        require(isinstance(by_id,Table),'invalid shared states')
+        seen=set()
+        for key,index in (*enumerate(by_id.array),*by_id.pairs):
+            require(isinstance(key,int) and key not in seen,'invalid shared state mapping');seen.add(key)
+            if isinstance(index,Special) and index.index==0:continue
+            require(key not in result,'invalid shared state mapping')
             if isinstance(index,str):
                 result[key]=Table((),(('type','internal:SharedBuiltin'),('reference',index)))
                 continue

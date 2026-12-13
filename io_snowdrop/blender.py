@@ -64,9 +64,9 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
         if role==packed_role and 'normal' not in roles:
             from .blender_native_material import native_nodes
             native_nodes(mat,shader,tex,role,roles,correct_tangents=correct_tangents);continue
-        if native and role in ('native_hair','packed_material'):
+        if native and (role in ('native_hair','packed_material') or role=='hair_direction' and native.get('hair_surface')):
             from .blender_native_material import native_nodes
-            native_nodes(mat,shader,tex,role,roles);continue
+            native_nodes(mat,shader,tex,role,roles,correct_tangents=correct_tangents);continue
         if role in (*raw_roles,'native_normal') or role.startswith('source_texture_'): continue
         if role=='hair_alpha':
             tree.links.new(tex.outputs['Alpha'],shader.inputs['Alpha']);mat.surface_render_method='DITHERED'
@@ -74,6 +74,9 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
         elif role=='normal':
             norm=tree.nodes.new('ShaderNodeNormalMap');norm.uv_map='UV0';tree.links.new(tex.outputs['Color'],norm.inputs['Color']);tree.links.new(norm.outputs['Normal'],shader.inputs['Normal'])
         else:tree.links.new(tex.outputs['Color'],shader.inputs[{'base_color':'Base Color','roughness':'Roughness','metallic':'Metallic'}[role]])
+    if native:
+        from .blender_surface_preview import apply_surface_preview
+        apply_surface_preview(mat,shader,roles,warnings,unit_scale=bpy.context.scene.unit_settings.scale_length)
     return mat
 
 
@@ -282,7 +285,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                 a=mesh.attributes.new('snowdrop_tangent','FLOAT_VECTOR','CORNER');a.data.foreach_set('vector',[v for t in tangents for v in t[:3]])
                 a=mesh.attributes.new('snowdrop_bitangent_sign','FLOAT','CORNER');a.data.foreach_set('value',[t[3] for t in tangents])
                 correct_tangents=False
-                if 'normal' not in section.roles and any(k in section.roles for k in ('native_normal','packed_normal')):
+                if 'normal' not in section.roles and any(k in section.roles for k in ('native_normal','packed_normal','hair_direction')):
                     correct_tangents=store_source_tangent_correction(mesh,tangents,warnings)
                 for channel,colors in enumerate([m.colors]+m.extra_colors):
                     if colors:

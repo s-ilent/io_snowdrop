@@ -59,3 +59,8 @@ The new **File > Import > Snowdrop Asset Browser (SDF)** dialog uses the same ba
 ### Automatic native materials
 
 See [Automatic material discovery](research/automatic_material_discovery_v05011.md) for archive-browser and extracted-model workflows, diagnostics and validation.
+
+### Native surface previews (0.50.12)
+
+See [surface preview research and validation](research/character_surface_preview_v05012.md). Alpha, SSS, hair and eye preview routes are source-aware but are not original shader parity.
+

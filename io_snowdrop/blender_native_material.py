@@ -11,10 +11,10 @@ def native_nodes(mat,shader,tex,role,roles, *, correct_tangents=False):
         connect(a,node.inputs[0]);connect(b,node.inputs[1]);return node.outputs[0]
     def separate():
         node=nodes.new('ShaderNodeSeparateColor');links.new(tex.outputs['Color'],node.inputs['Color']);return node.outputs
-    if role in ('native_normal','packed_normal'):
+    if role in ('native_normal','packed_normal','hair_direction'):
         rgb=separate();x=math('MULTIPLY',math('SUBTRACT',tex.outputs['Alpha'],128/255),2.)
         y=math('MULTIPLY',math('SUBTRACT',rgb['Green'],128/255),2.)
-        z=math('SQRT',math('MAXIMUM',math('SUBTRACT',1.,math('ADD',math('MULTIPLY',x,x),math('MULTIPLY',y,y))),0.))
+        z=0. if role=='hair_direction' else math('SQRT',math('MAXIMUM',math('SUBTRACT',1.,math('ADD',math('MULTIPLY',x,x),math('MULTIPLY',y,y))),0.))
         # Blender UV V inversion reverses the bitangent direction.
         y=math('MULTIPLY',y,-1.)
         if correct_tangents:
@@ -30,12 +30,12 @@ def native_nodes(mat,shader,tex,role,roles, *, correct_tangents=False):
             c,s=math('DIVIDE',c,length),math('DIVIDE',s,length)
             py=math('MULTIPLY',math('SIGN',p),y)
             x,y=math('SUBTRACT',math('MULTIPLY',c,x),math('MULTIPLY',s,py)),math('ADD',math('MULTIPLY',s,x),math('MULTIPLY',c,py))
-            mat['snowdrop_normal_basis']='AG decode; rest-corner source-to-generated frame correction'
+            mat['snowdrop_direction_basis' if role=='hair_direction' else 'snowdrop_normal_basis']='AG decode; rest-corner source-to-generated frame correction'
         else:
-            mat['snowdrop_normal_basis']='AG decode; Blender generated tangent frame'
+            mat['snowdrop_direction_basis' if role=='hair_direction' else 'snowdrop_normal_basis']='AG decode; Blender generated tangent frame'
         c=nodes.new('ShaderNodeCombineColor')
         for v,k in zip((x,y,z),('Red','Green','Blue')):connect(math('ADD',math('MULTIPLY',v,.5),.5),c.inputs[k])
-        normal=nodes.new('ShaderNodeNormalMap');normal.uv_map='UV0';links.new(c.outputs['Color'],normal.inputs['Color']);links.new(normal.outputs['Normal'],shader.inputs['Normal'])
+        normal=nodes.new('ShaderNodeNormalMap');normal.uv_map='UV0';links.new(c.outputs['Color'],normal.inputs['Color']);links.new(normal.outputs['Normal'],shader.inputs['Tangent' if role=='hair_direction' else 'Normal'])
     elif role=='packed_material':
         rgb=separate();channels=roles['native_material'].get('dry_pbr_channels',{})
         for prop,name in (('roughness','Roughness'),('metallic','Metallic')):

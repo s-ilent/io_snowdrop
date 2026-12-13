@@ -53,6 +53,32 @@ class Document:
         return self.objects[self.root_word>>2]
 
 
+class TaggedFloat(float):
+    """Legacy scalar view with its original 32-bit atom attached."""
+    def __new__(cls, word):
+        value = super().__new__(cls, struct.unpack('<f', struct.pack('<I',word & ~3))[0])
+        value.word = word
+        return value
+
+
+def compact_float_candidate(word):
+    """Observed compact scalar hypothesis, separate from the legacy BV2 view.
+
+    In the material corpus the sign is bit 31, the payload is bits 2..30,
+    biased by 0x30000000 in IEEE magnitude space. Zero is the explicit
+    zero payload. Do not reinterpret integer/object atoms with this rule.
+    This is corpus-supported, not yet independently verified against runtime.
+    """
+    import math
+    require(isinstance(word,int) and 0<=word<=0xffffffff and word&3==1,
+            'not a tagged float atom')
+    magnitude=(word&0x7fffffff)>>2
+    bits=(magnitude+0x30000000 if magnitude else 0)|(word&0x80000000)
+    value=struct.unpack('<f',struct.pack('<I',bits))[0]
+    require(math.isfinite(value),'nonfinite compact scalar candidate')
+    return value
+
+
 def signed32(word):
     return word if word<0x80000000 else word-0x100000000
 
@@ -86,7 +112,7 @@ def decode(data, *, max_items=4_000_000):
     def atom(v):
         tag=v&3
         if tag==0:return signed32(v)//4
-        if tag==1:return struct.unpack('<f',struct.pack('<I',v&~3))[0]
+        if tag==1:return TaggedFloat(v)
         if tag==2:
             i=v>>3;require(i<len(strings),'BV2 string index out of range');return strings[i].text
         i=v>>2;require(i<len(objects),'BV2 forward or invalid record reference');return objects[i]

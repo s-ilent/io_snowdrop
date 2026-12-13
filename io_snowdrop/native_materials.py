@@ -35,8 +35,9 @@ def shader_inputs(root):
 
 def material_records(root, shader_maps):
     """Record every incoming material pin, including unresolved graph links."""
+    from .surface_routes import constant_fields, resolve_constant
     rows=[]
-    def walk(graph,path):
+    def walk(graph,path,stack):
         require(len(path)<64,'graph nesting limit')
         ns=graph_nodes(graph);edges=connections(graph)
         for key,node in ns.items():
@@ -53,12 +54,15 @@ def material_records(root, shader_maps):
                     elif 10000<=d<11000:row['name']=labels.get(d-10000)
                     if src.get('type')=='native:Constant':
                         require(b==0,'unexpected native constant output')
-                        row.update(value_type=src.get('valueType'),value=source_value(src.get('value')))
+                        row.update(constant_fields(src))
+                    elif labels and row.get('name') in ('Alpha','SSS_PathDistance','Parallax','Iris_Normal_Intensity','Clearcoat_Normal_Intensity','Roughness','Specular'):
+                        resolved=resolve_constant(stack,a,b)
+                        if resolved is not None:row.update(resolved)
                     inputs.append(row)
                 rows.append(dict(graph=list(path),node=key,model=model,mesh=mesh,shader=shader,inputs=inputs))
             sub=node.get('graph')
-            if isinstance(sub,Table) and sub.get('nodesById') is not None:walk(sub,(*path,key))
-    walk(root,());return rows
+            if isinstance(sub,Table) and sub.get('nodesById') is not None:walk(sub,(*path,key),[*stack,(sub,key)])
+    walk(root,(),[(root,None)]);return rows
 
 
 def shader_paths(root):
@@ -116,7 +120,7 @@ def load_materials(path, *, sources=None, diagnostics=None, resource_root=''):
     diagnostics=[] if diagnostics is None else diagnostics
     path=Path(path);doc=sources.read('visuals',path)
     require(doc is not None,'cannot decode selected visuals graph')
-    root=doc.root;maps={};hashes={};channels={};eyes={};hair={}
+    root=doc.root;maps={};hashes={};channels={};eyes={};hair={};surfaces={}
     from .dependencies import local_resolver
     resolve=local_resolver(resource_root) if resource_root else None
     for shader in shader_paths(root):
@@ -127,7 +131,7 @@ def load_materials(path, *, sources=None, diagnostics=None, resource_root=''):
             sgdoc=None
         else:
             sgdoc=sources.read(shader,local)
-        maps[shader]={};channels[shader]={};eyes[shader]=None;hair[shader]=None
+        maps[shader]={};channels[shader]={};eyes[shader]=None;hair[shader]=None;surfaces[shader]={}
         hashes[shader]=sources.entries[shader].get('sha256')
         if sgdoc is None:
             diagnostics.append(shader+': '+sources.entries[shader]['status']);continue
@@ -137,13 +141,15 @@ def load_materials(path, *, sources=None, diagnostics=None, resource_root=''):
             diagnostics.append(shader+': '+str(exc));continue
         from .eye_surface import eye_routes
         from .hair_surface import hair_routes
-        for label,fn,target in [('dry PBR',pbr_channels,channels),('eye',eye_routes,eyes),('hair',hair_routes,hair)]:
+        from .surface_routes import surface_routes
+        for label,fn,target in [('dry PBR',pbr_channels,channels),('eye',eye_routes,eyes),('hair',hair_routes,hair),('surface',surface_routes,surfaces)]:
             try:target[shader]=fn(sg,maps[shader])
             except FormatError as exc:diagnostics.append(shader+' '+label+': '+str(exc))
     rows=material_records(root,maps)
     for row in rows:
         row['visuals_sha256']=sources.entries['visuals']['sha256'];row['shadergraph_sha256']=hashes[row['shader']]
         row['dry_pbr_channels']=channels[row['shader']]
+        row['surface_routes']=surfaces[row['shader']]
         if eyes[row['shader']] is not None:row['eye_surface']=eyes[row['shader']]
         if hair[row['shader']] is not None:row['hair_surface']=hair[row['shader']]
     return rows
