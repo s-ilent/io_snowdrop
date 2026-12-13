@@ -13,28 +13,52 @@ def _close(a, b):
                                     abs(x-y) <= ROUND_OFF for x,y in zip(a,b))
 
 
-def merge_compatible(decoded):
+def _deformation_dependencies(bones, meshes):
+    """Palette/weight controls and every ancestor can affect selected geometry."""
+    active = {i for mesh in meshes for _,i in mesh.palette}
+    active.update(i for mesh in meshes for row in mesh.weights for i,w in row if w != 0)
+    require(all(0<=i<len(bones) for i in active), 'invalid file-local bone reference')
+    for i in sorted(active, reverse=True):
+        p = bones[i].parent
+        while p >= 0:
+            active.add(p)
+            p = bones[p].parent
+    return active
+
+
+def merge_compatible(decoded, *, allow_unused_pose_differences=False):
     """Use one selected superset skeleton; remap only conversion meshes by name.
 
     Keep a strict subset/superset contract, unique names and equal parent names.
     Original skeletons, auxiliary indices, matrices and geometry are untouched.
     Return canonical bones, remapped decoded tuples, chosen auxiliary matrices,
     and an explicit mapping/provenance report. No retargeting or pose blending.
+    With allow_unused_pose_differences, conflicting locals are permitted only
+    when every geometry-dependent owner agrees and at least one such owner
+    exists. A disagreement on an ancestor is a real deformation conflict.
     """
     require(bool(decoded), 'no model selected')
-    anchor = max(range(len(decoded)), key=lambda i: len(decoded[i][1]))
-    bones = decoded[anchor][1]
     def names(bs):
         result = {b.name:i for i,b in enumerate(bs)}
         require(len(result)==len(bs) and all(result), 'compatible merge requires unique nonempty bone names')
         require(all(-1<=b.parent<i for i,b in enumerate(bs)), 'invalid merge hierarchy')
         return result
-    canonical = names(bones)
+    file_names = [names(row[1]) for row in decoded]
+    dependencies = [_deformation_dependencies(row[1],row[3]) for row in decoded]
+    if allow_unused_pose_differences:
+        # Equal-sized candidate skeletons: prefer the broader geometry owner,
+        # then a stable path order, not file-picker ordering.
+        anchor = min(range(len(decoded)), key=lambda i: (-len(decoded[i][1]),
+                     -len(dependencies[i]), str(decoded[i][0])))
+    else:
+        anchor = max(range(len(decoded)), key=lambda i: len(decoded[i][1]))
+    bones = list(decoded[anchor][1])
+    canonical = file_names[anchor]
     roots = {b.name for b in bones if b.parent<0}
     auxiliary = {}; auxiliary_owner = {}; maps = {}; remapped = []; max_local_delta=0.; max_aux_delta=0.
     # Anchor wins for roundoff-equivalent auxiliary data, independent of traversal order.
     for fi in [anchor]+[i for i in range(len(decoded)) if i!=anchor]:
-        path,bs,aux,meshes = decoded[fi]; local = names(bs)
+        path,bs,aux,meshes = decoded[fi]; local = file_names[fi]
         require(set(local).issubset(canonical) and {b.name for b in bs if b.parent<0}.issubset(roots),
                 'no compatible superset skeleton for '+str(path))
         mapping = [canonical[b.name] for b in bs]; maps[fi] = mapping
@@ -44,7 +68,8 @@ def merge_compatible(decoded):
             j=mapping[i];c=bones[j]
             require((-1 if b.parent<0 else mapping[b.parent])==c.parent,
                     'incompatible parent for '+b.name+' in '+str(path))
-            require(_close(b.matrix,c.matrix), 'incompatible local transform for '+b.name+' in '+str(path))
+            if not allow_unused_pose_differences:
+                require(_close(b.matrix,c.matrix), 'incompatible local transform for '+b.name+' in '+str(path))
             max_local_delta=max(max_local_delta,max(abs(x-y) for x,y in zip(b.matrix,c.matrix)))
             if b.auxiliary_index==65535:continue
             raw=struct.unpack_from('<12f',aux,b.auxiliary_index*48)
@@ -55,6 +80,24 @@ def merge_compatible(decoded):
                 max_aux_delta=max(max_aux_delta,max(abs(x-y) for x,y in zip(raw,old)))
             else:
                 auxiliary[j]=raw;auxiliary_owner[j]=str(path)
+    pose_resolutions = []
+    if allow_unused_pose_differences:
+        for j,c in enumerate(bones):
+            records = [(fi, lookup[c.name]) for fi,lookup in enumerate(file_names) if c.name in lookup]
+            if all(_close(decoded[fi][1][i].matrix,c.matrix) for fi,i in records):
+                continue
+            owners = [(fi,i) for fi,i in records if i in dependencies[fi]]
+            require(bool(owners), 'no geometry-dependent owner for conflicting local transform: '+c.name)
+            owner,oi = min(owners,key=lambda row: (row[0]!=anchor,str(decoded[row[0]][0])))
+            chosen = decoded[owner][1][oi].matrix
+            require(all(_close(decoded[fi][1][i].matrix,chosen) for fi,i in owners),
+                    'incompatible geometry-dependent local transform for '+c.name)
+            bones[j] = replace(c,matrix=chosen)
+            pose_resolutions.append({'bone':c.name,'owner':str(decoded[owner][0]),
+                'geometry_dependent_files':[str(decoded[fi][0]) for fi,_ in owners],
+                'unused_conflicts':[{'path':str(decoded[fi][0]),
+                    'max_local_delta':max(abs(x-y) for x,y in zip(decoded[fi][1][i].matrix,chosen))}
+                    for fi,i in records if not _close(decoded[fi][1][i].matrix,chosen)]})
     for fi,(path,bs,aux,meshes) in enumerate(decoded):
         mapping=maps[fi];converted=[]
         for mesh in meshes:
@@ -68,5 +111,6 @@ def merge_compatible(decoded):
     report={'schema':'snowdrop.skeleton_merge/1','anchor':str(decoded[anchor][0]),'roundoff_tolerance':ROUND_OFF,
             'max_local_delta':max_local_delta,'max_auxiliary_delta':max_aux_delta,
             'files':[{'path':str(row[0]),'file_to_canonical':maps[i]} for i,row in enumerate(decoded)],
-            'auxiliary_sources':{str(i):path for i,path in auxiliary_owner.items()}}
+            'auxiliary_sources':{str(i):path for i,path in auxiliary_owner.items()},
+            'unused_pose_resolutions':pose_resolutions}
     return bones,remapped,aux_matrices,report

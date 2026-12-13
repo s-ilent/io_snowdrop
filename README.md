@@ -6,14 +6,14 @@ Experimental source-driven Blender importer and standalone SDF resource browser,
 
 Requires Blender 4.5 or newer. Download the repository, zip the **io_snowdrop/** directory (including its profiles subdirectory) at the archive root, then install that ZIP using Blender's Install from Disk and enable Snowdrop Blender Tools. Restart Blender after updating.
 
-The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.2; there are not yet published release packages.
+The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.10.
 
 ## Import a character
 
 1. On Windows, run `launch_extractor.cmd`. The launcher uses a private user-local Python environment and installs Qt Essentials and Pillow, plus a Zstandard wheel only on Python below 3.14. Python 3.14+ is preferred.
 2. Open the game's local `sdf.sdftoc` in the extractor. Browse/search characters, double-click the main character or choose an explicit model variant, review the related files and extract to a writable folder. Existing identical exports are verified and reused.
 3. In Blender, choose **File > Import > Snowdrop Character (.mmb)**. Select the main model and compatible hair/clothes files only. Do not combine unrelated costume-shop variants.
-4. Logical LOD 0 selects the highest mapped detail. Automatic rig mode and compatible skeleton subset merging are the default UI settings. Use explicit Neutral bind or Source pose when needed.
+4. Logical LOD 0 selects the highest mapped detail. Source pose and compatible skeleton merging are the default character import settings. Select body, hair and clothes together. Compatible skeleton merging matches names and parent identities, preserves file-local bind data, and resolves differing local transforms only when geometry-dependent owners agree. Use the compensated source pose option for Barbara scale comparisons; the engine inheritance semantics remain unresolved.
 5. Set the texture directory to the extracted character textures, and optionally supply the native visuals graph and extracted resource root. Generic material matching is incomplete. Disable Legacy preview for assets outside the original Rayman 01 profile.
 
 [Extractor guide](docs/EXTRACTOR.md) · [Import and validation workflow](docs/WORKFLOW.md)

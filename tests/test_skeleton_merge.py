@@ -41,3 +41,31 @@ class MergeTests(unittest.TestCase):
         with self.assertRaisesRegex(FormatError,'parent'):merge_compatible(decoded)
         decoded=fixtures();p,b,_,m=decoded[1];decoded[1]=(p,b,struct.pack('<12f',*([2.]*12)),m)
         with self.assertRaisesRegex(FormatError,'auxiliary transform'):merge_compatible(decoded)
+
+    def test_unused_conflicts_use_geometry_owner_independent_of_order(self):
+        decoded=fixtures()
+        # Hair-only selected geometry does not use the hand local.
+        p,b,a,_=decoded[0]
+        hair=replace(decoded[1][3][0],name='hair',weights=[((1,1.),)],palette=((I,1),))
+        b[2]=replace(b[2],matrix=I[:12]+(2.,)+I[13:])
+        decoded[0]=(p,b,a,[hair])
+        for inputs in (decoded,list(reversed(decoded))):
+            bones,converted,aux,report=merge_compatible(inputs,allow_unused_pose_differences=True)
+            self.assertEqual(bones[2].matrix,I)
+            self.assertEqual(report['unused_pose_resolutions'][0]['owner'],'glove')
+            self.assertEqual(b[2].matrix[12],2.)
+
+    def test_conflicting_weighted_ancestor_rejected(self):
+        decoded=fixtures();p,b,a,_=decoded[0]
+        hair=replace(decoded[1][3][0],name='hair',weights=[((1,1.),)],palette=((I,1),))
+        decoded[0]=(p,b,a,[hair])
+        b[0]=replace(b[0],matrix=I[:12]+(2.,)+I[13:])
+        with self.assertRaisesRegex(FormatError,'geometry-dependent local transform'):
+            merge_compatible(decoded,allow_unused_pose_differences=True)
+
+    def test_no_owner_rejected(self):
+        decoded=fixtures();p,b,a,m=decoded[1]
+        b[1]=replace(b[1],matrix=I[:12]+(2.,)+I[13:])
+        decoded[1]=(p,b,a,[])
+        with self.assertRaisesRegex(FormatError,'no geometry-dependent owner'):
+            merge_compatible(decoded,allow_unused_pose_differences=True)
