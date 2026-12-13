@@ -1,0 +1,21 @@
+# Legacy animation symbols and modern retargeting metadata
+
+Follow-up to anim_type_scale_audit.md, using the original Kingdom Battle executable rather than inferring engine semantics from distributions. Input NSO BASE/Exefs/main recovered from the supplied archive [NX] Mario + Rabbids Kingdom Battle [010067300059A000].7z. SHA256 0c29e715a91007b5d75cffb63951d2eedb317241a0b3d012b800359400e373b9 matches the Dec 3 research; all three decompressed segment hashes verified. Dynamic string and symbol ranges from NSO header 0x90/0x98; 38,149 ELF64 symbol entries (not complete debug type information). Addresses below are decompressed image VAs.
+
+## Kingdom Battle
+
+ANIM reader at 0xcbb2ec: TYPE byte array pointer stored at animation-data offset +0x30 (0xcbb5b0), populated by exact bone-count read at 0xcbb618–0xcbb624; PRNT follows, read at 0xcbb658–0xcbb664 from pointer +0x20. This confirms storage; enum names and consumer semantics not recovered. The 20 MAN_AnimationInstImpl vtables remain present, but this does not name the TYPE enum. No literal PerBoneRetargetTypes, BoneRetargetType or retargetingSetup recovered from the old rodata.
+
+More promising: InheritScale string at 0x2870340 has explicit reader at 0xd65558–0xd655a0 and writer at 0xd66964 (reference at 0xd669a4/0xd669b8; serialized value taken from +0x14 at 0xd669c8 and emitted at 0xd66a88–0xd66aa0). The writer uses 0x28-byte skeletal records. Observed properties/offsets: Name +0x00, Type +0x10 (32-bit), InheritScale +0x14 (32-bit), LOD +0x18 (32-bit), Parent +0x1c (16-bit), MirrorBone +0x1e (signed 16-bit index serialized via name), IsMirrorTranslate +0x20 (byte). The writer's caller 0xd2c4c8 attaches its output to the named Skeleton property (string 0x278109d), alongside AnimGroups and SkeletonData, so it is not merely a ragdoll type despite adjacent string data. No claim that the property is Boolean or that it is equivalent to ANIM TYPE. Reader and writer prove separate named properties; evaluator arithmetic and enum values not resolved. RetargetScale (0x286f1e0) and IsRetarget (0x286f24c) referenced in named property registration at 0xd44a34/0xd44b24. These are not proof of bone-level compensation.
+
+## Modern supplied WEST assets
+
+Using the original TOC and available parts 15/16/61/62, extracted all complete .manimsys/.manimsubsys entries (375 of 388; no extraction errors). Raw string search: InheritScale absent; retargetingSkeletonMapperFilenames absent; RetargetScale and IsRetarget each present in 349; retargetingSetup and CalculatedBones each present in 307; PerBoneRetargetTypes present in exactly three. Raw string presence does not establish active configuration.
+
+Decoded six selected documents with a standalone BV2 structural reader following the committed record layout. Barbara costume shop and UAF, Murfey UAF: retargetingSetup is an empty array; CalculatedBonesPerSkeleton is an array containing an empty table. Same calculated-bones representation in all three selected Rayman documents.
+
+Rayman costume shop and UAF each have 250 unique PerBoneRetargetTypes records (248 type 0, marker=1, root=2); Ride has 239 (237 type 0, marker=1, root=2). In all three, RetargetType=0, IKConstraints and RotationRetargetBones empty, RootBoneConstraintMetadataTrack empty string. This is a real named per-bone retarget classification, not the ANIM TYPE byte. No evidence that type 0 means FULL or NONE; no explicit per-bone retarget override in the selected Barbara/Murfey setups. The modern documents do not expose the old InheritScale property under that name in this corpus.
+
+## Consequence
+
+Do not use Rayman's PerBoneRetargetTypes to select Barbara scale compensation. The earlier executable establishes that the engine distinguished skeletal Type and InheritScale, but the modern representation and actual evaluation rule remain unproven. Next discriminating task: trace the legacy skeletal record's inheritance consumer, including whether it affects parent translation and rotation/scale separately, and determine the correspondence (if any) with ANIM TYPE. The older title cannot alone establish Retold runtime parity. Keep existing comparison modes and original source records. No production changes, executable bytes, or game assets committed. No native Blender or original game execution.
