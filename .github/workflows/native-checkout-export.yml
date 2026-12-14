@@ -1,21 +1,26 @@
-name: Package source for native regression
+name: Validate skeleton union candidate
 on:
   push:
     branches: [tools/native-checkout-export]
 permissions:
   contents: read
 jobs:
-  export:
+  validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: bd5f1ba2aff8b757d27bce2a6d24b045ca4b5458
+          ref: 1db40a638e17692b772b0637388e62d42d12b82e
           persist-credentials: false
-      - run: git archive --format=zip --prefix=io_snowdrop/ --output=io_snowdrop-bd5f1ba.zip HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy pillow zstandard
+      - run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - run: python build_browser_addon.py --output io_snowdrop-0.50.18.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: io_snowdrop-bd5f1ba
-          path: io_snowdrop-bd5f1ba.zip
-          retention-days: 1
+          name: io_snowdrop-0.50.18-candidate
+          path: io_snowdrop-0.50.18.zip
+          retention-days: 7
