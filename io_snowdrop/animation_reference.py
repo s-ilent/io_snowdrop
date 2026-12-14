@@ -40,7 +40,7 @@ def choose_reference(clip, bones, resolve):
     """Direct binding wins; consult the reference provider only on a mismatch."""
     binding=animation_binding(clip,bones)
     if binding.compatible:return None,None
-    require(not binding.parent_conflicts,'Incompatible animation: shared bone parent conflicts; reference projection cannot repair these')
+    require(not binding.parent_conflicts,'Incompatible animation hierarchy: shared bone parent conflicts. For a full-skeleton ancestor-detached clip, reimport the model with Animation hierarchy override (ANIM) set to this clip. Reference projection cannot repair parent conflicts.')
     reference=resolve() if resolve is not None else None
     require(reference is not None,'Animation requires a compatible base reference MMB; choose the optional reference override')
     reference_bones,_,_=headers(reference[1])

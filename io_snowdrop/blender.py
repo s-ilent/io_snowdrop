@@ -109,7 +109,7 @@ def store_source_tangent_correction(mesh, tangents, warnings):
     return True
 
 
-def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True, resource_root='', compatible_skeletons=False, *, reconstruct_topology=True, auto_materials=True, material_graphs=None, eye_parallax_scale=0.):
+def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True, resource_root='', compatible_skeletons=False, *, reconstruct_topology=True, auto_materials=True, material_graphs=None, eye_parallax_scale=0., hierarchy_animation=''):
     require(math.isfinite(eye_parallax_scale) and 0<=eye_parallax_scale<=1,'invalid eye preview environment scale')
     decoded=[]; lod_selection=[]; model_sources=[]
     for p in paths:
@@ -130,6 +130,17 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
             rig_diagnostics.append(f"Resolved {len(merge_report['unused_pose_resolutions'])} unused local pose conflicts from geometry-dependent owners")
             require(rig_mode!='bind','Pose variants require a source-pose rig; select Source pose or Automatic')
             if rig_mode=='auto':rig_mode='affine'
+    hierarchy_report=None
+    if hierarchy_animation:
+        import hashlib
+        from .anim_container import parse
+        from .animation_hierarchy import animation_hierarchy
+        require(rig_mode in ('auto','affine') and not native_facial,
+                'Animation hierarchy requires full-inheritance Source pose and no experimental facial drivers')
+        raw=Path(hierarchy_animation).read_bytes()
+        bones,hierarchy_report=animation_hierarchy(bones,parse(raw))
+        hierarchy_report.update(path=str(hierarchy_animation),sha256=hashlib.sha256(raw).hexdigest())
+        rig_mode='affine'
     all_meshes=[m for _,_,_,meshes in decoded for m in meshes]
     require(bool(all_meshes),'No mesh sections mapped at the requested LOD')
     require(rig_mode in ('auto','bind','affine','affine_compensated'),'invalid rig mode')
@@ -305,8 +316,11 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                         groups[bi].add([vi],w,'REPLACE')
                 if morphs and m.morphs:
                     obj.shape_key_add(name='Basis',from_mix=False)
+                    obj.data.shape_keys.use_relative=True
                     for name,deltas in m.morphs.items():
                         key=obj.shape_key_add(name=name,from_mix=False);key.data.foreach_set('co',[v for p,i in zip(positions,point_ids) for v in p+axis@Vector(deltas[i])])
+                        key.value=0.
+                    obj.active_shape_key_index=0
                     obj['snowdrop_morph_mode']='Experimental direct half4 XYZ delta; corrective driver graph not reconstructed'
                 if m.palette:
                     mod=obj.modifiers.new('Snowdrop skin','ARMATURE');mod.object=rig;mod.use_deform_preserve_volume=False
@@ -362,6 +376,9 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         col['snowdrop_preview_profile']=str(preview_profile) if preview_profile else 'legacy' if profile else 'none'
         col['snowdrop_reconstruct_topology']=bool(reconstruct_topology)
         col['source_rig_mode']=rig_mode
+        if hierarchy_report is not None:
+            col['source_animation_hierarchy']=json.dumps(hierarchy_report,allow_nan=False)
+            rig['source_animation_hierarchy']=col['source_animation_hierarchy']
         if nodes is not None:col['source_scale_inheritance']=rig['source_scale_inheritance']
         col['source_axis_convention']=axis_convention(raw_axes)
         if merge_report is not None:col['source_skeleton_merge']=json.dumps(merge_report,allow_nan=False)
@@ -393,7 +410,8 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     lod:IntProperty(name='LOD',default=0,min=0,max=7)
     rig_mode:EnumProperty(name='Rig mode',items=[('auto','Automatic (prefer neutral bind)','Use neutral bind if possible; otherwise use source pose. Animation support depends on the resulting rig'),('bind','Neutral bind (no imported Actions)','Require consistent neutral bind-space rig'),('affine','Source pose (animation-ready)','Source controls and per-bind deform chains; supports imported skeletal Actions'),('affine_compensated','Source pose (compensated scale)','Experimental: do not inherit parent scale on source controls; preserve scaled joint positions and full scale on deform helpers')],default='affine')
     compatible_skeletons:BoolProperty(name='Merge compatible skeletons',description='Match bones by name and parent; resolve local pose differences only when geometry-dependent owners agree. Reject conflicting active transforms',default=True)
-    morphs:BoolProperty(name='Experimental morph targets',default=True)
+    morphs:BoolProperty(name='Import morph targets (experimental)',description='Create editable shape keys, initially at zero weight',default=False)
+    hierarchy_animation:StringProperty(name='Animation hierarchy override (ANIM)',description='Optional full-skeleton clip with alternate parent hierarchy (e.g. Rayman co-op hub); creates a separate compatible rig',subtype='FILE_PATH')
     deduplicate:BoolProperty(name='Deduplicate identical sections',default=True)
     reconstruct_topology:BoolProperty(name='Reconstruct connected topology',description='Join compatible split boundary vertices for editing; disable to retain source render vertex indices. Does not disable normal-map correction',default=True)
     show_alternates:BoolProperty(name='Show preview alternatives',default=False)
@@ -409,7 +427,7 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     use_legacy_preview:BoolProperty(name='Legacy preview (without native graph)',default=True)
     def execute(self,context):
         paths=[Path(self.directory)/f.name for f in self.files] or [Path(self.filepath)]
-        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial,bpy.path.abspath(self.preview_profile) if self.preview_profile else '',self.use_legacy_preview,bpy.path.abspath(self.resource_root) if self.resource_root else '',self.compatible_skeletons,reconstruct_topology=self.reconstruct_topology,auto_materials=self.auto_materials,eye_parallax_scale=self.eye_parallax_scale)
+        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial,bpy.path.abspath(self.preview_profile) if self.preview_profile else '',self.use_legacy_preview,bpy.path.abspath(self.resource_root) if self.resource_root else '',self.compatible_skeletons,reconstruct_topology=self.reconstruct_topology,auto_materials=self.auto_materials,eye_parallax_scale=self.eye_parallax_scale,hierarchy_animation=bpy.path.abspath(self.hierarchy_animation) if self.hierarchy_animation else '')
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         for obj in context.selected_objects: obj.select_set(False)
         rig.select_set(True);context.view_layer.objects.active=rig

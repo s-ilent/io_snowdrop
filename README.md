@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.50.16
+# Snowdrop Blender Tools — v0.50.17
 
 Experimental source-driven Blender importer and standalone SDF resource browser, developed against Rayman Legends Retold (also called Rayman Legend Untold in earlier research). No game assets are distributed.
 
@@ -6,7 +6,7 @@ Experimental source-driven Blender importer and standalone SDF resource browser,
 
 Requires Blender 4.5 or newer. Download the repository, zip the **io_snowdrop/** directory (including its profiles subdirectory) at the archive root, then install that ZIP using Blender's Install from Disk and enable Snowdrop Blender Tools. Restart Blender after updating.
 
-The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.16.
+The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.17.
 
 ## Import a character
 
@@ -75,3 +75,7 @@ See [signed scalar storage and histogram validation](research/bv2_signed_scalar_
 ### Material milestone closure (0.50.16)
 
 See [material closure and validation](research/material_closure_v05016.md). Next: conservative skeleton union and source-driven character assembly.
+
+### Rayman hub animation hierarchy (0.50.17)
+
+See [hub animation compatibility and morph defaults](research/rayman_hub_hierarchy_v05017.md). Morph creation is opt-in in both Blender import dialogs. For ancestor-detached co-op hub animations, import a separate Source pose rig using the Animation hierarchy override (ANIM) option.
