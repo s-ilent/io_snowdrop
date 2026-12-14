@@ -152,3 +152,35 @@ class UnionTests(unittest.TestCase):
         for _,bs,_,_ in p:
             clip=SimpleNamespace(names=tuple(b.name for b in bs),parents=tuple(b.parent for b in bs))
             self.assertTrue(inspect_binding(clip,bones).compatible)
+
+    def test_affine_animation_with_distinct_per_mesh_inverse_binds(self):
+        import numpy as np
+        from io_snowdrop.affine_rig import build_plan,evaluate,matrix
+        from io_snowdrop.rig import source_globals,skin_positions,names_for,rows
+        p=self.parts()
+        # Each component has a different original inverse bind for the same
+        # shared bone. Canonical indices must not collapse their bind chains.
+        for i,(path,bs,aux,meshes) in enumerate(p):
+            bind=I[:12]+(.25*i,0.,0.,1.)
+            meshes[0]=replace(meshes[0],palette=((bind,1),(I,len(bs)-1)),
+                              weights=[((1,.25),(len(bs)-1,.75))])
+        bones,converted,_,report=merge_compatible(p,allow_union=True)
+        meshes=[row[3][0] for row in converted]
+        nodes,maps,_=build_plan(bones,meshes,names_for(bones))
+        self.assertEqual(len({mp[1] for mp in maps}),3)
+        # Move and rotate the shared joint, animate each unique branch, and
+        # compare native affine-plan skin matrices with each file's own oracle.
+        local=[matrix(b.matrix) for b in bones]
+        for i,m in enumerate(local):
+            theta=.15*(i+1)
+            c,s=np.cos(theta),np.sin(theta)
+            m[:3,:3]=np.array([[c,-s,0],[s,c,0],[0,0,1]])@m[:3,:3]
+            m[:3,3]+=(.01*i,.02*i,-.03*i)
+        bases=[np.linalg.inv(n.rest)@(local[i] if n.parent<0 else nodes[n.parent].rest@local[i])
+               if i<len(bones) else n.basis for i,n in enumerate(nodes)]
+        _,skin=evaluate(nodes,bases)
+        for (path,bs,_,old),new,mp,record in zip(p,meshes,maps,report['files']):
+            want=skin_positions(old[0],source_globals(bs,[local[i].tolist() for i in record['file_to_canonical']]))
+            pos=np.array((*new.positions[0],1.))
+            actual=sum(w*(skin[mp[i]]@pos)[:3] for i,w in new.weights[0])
+            np.testing.assert_allclose(actual,want[0],atol=1e-10,rtol=0)

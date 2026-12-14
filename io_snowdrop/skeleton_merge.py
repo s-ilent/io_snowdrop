@@ -93,12 +93,11 @@ def merge_compatible(decoded, *, allow_unused_pose_differences=False, allow_unio
     if union_needed and allow_union:
         require(len({str(row[0]) for row in decoded})==len(decoded),'duplicate component path')
         bones,canonical=_union_bones(decoded,file_names,order)
-    roots = {b.name for b in bones if b.parent<0}
     auxiliary = {}; auxiliary_owner = {}; maps = {}; remapped = []; max_local_delta=0.; max_aux_delta=0.
     # Anchor wins for roundoff-equivalent auxiliary data, independent of traversal order.
     for fi in order:
         path,bs,aux,meshes = decoded[fi]; local = file_names[fi]
-        require(set(local).issubset(canonical) and {b.name for b in bs if b.parent<0}.issubset(roots),
+        require(set(local).issubset(canonical),
                 'no compatible superset skeleton for '+str(path))
         mapping = [canonical[b.name] for b in bs]; maps[fi] = mapping
         require(len(aux)%48==0 and sorted(b.auxiliary_index for b in bs if b.auxiliary_index!=65535)==list(range(len(aux)//48)),
