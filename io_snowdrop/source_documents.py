@@ -33,6 +33,7 @@ class SourceDocuments:
         self.documents[key] = doc
         row.update(status='decoded', root_word=doc.root_word,
                    flagged_count=doc.flagged_count, word_count=doc.word_count,
+                   word_modes=list(doc.word_modes),
                    strings=[{'text': s.text, 'flag': s.flag} for s in doc.strings],
                    records=[{'index': i, 'tag': r.tag, 'words': list(r.words)}
                             for i,r in enumerate(doc.records,3)])

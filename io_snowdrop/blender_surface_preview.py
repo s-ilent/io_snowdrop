@@ -11,7 +11,7 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1., eye_paral
     images={n.label:n for n in nodes if n.type=='TEX_IMAGE' and n.image is not None}
     routes=record.get('surface_routes',{})
     if any('scalar_candidate' in p for p in record['inputs']):
-        mat['snowdrop_scalar_interpretation']='Corpus-supported compact-float candidate; original words retained'
+        mat['snowdrop_scalar_interpretation']='Storage-aware integral literals and corpus-supported compact-float candidate; original words retained'
     notes=[]
     def warn(message):warnings.append(f'{mat.name}: {message}')
     def connect(v,s):
@@ -84,7 +84,7 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1., eye_paral
                 notes.append('SSS thickness/metal gate and authored mm distance; Principled radius/color approximation')
     elif (value('SSS_PathDistance') or 0)>0 and not record.get('eye_surface'):
         warn('native SSS route not reconstructed')
-    from .blender_surface_extensions import apply_hair_detail, apply_sheen
+    from .blender_surface_extensions import apply_hair_detail, apply_sheen, apply_hair_histogram
     emission=routes.get('emission')
     if emission:
         if not emission['connected_to_object_result']:
@@ -103,10 +103,12 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1., eye_paral
         if images.get('hair_direction') is not None and shader.inputs['Tangent'].is_linked:
             shader.inputs['Anisotropic'].default_value=.5
             notes.append('hair strand tangent and dry roughness; preview anisotropy 0.5 (not a source BRDF parameter)')
+        histogram_note=apply_hair_histogram(mat,shader,images,record,warn)
+        if histogram_note:notes.append(histogram_note)
         if routes.get('hair_detail'):
             result=apply_hair_detail(mat,shader,images,record,routes['hair_detail'],warn)
             if result:notes.append(result)
-        notes.append('root-to-tip direct blend; histogram and Marschner lighting remain unresolved')
+        notes.append('Marschner lighting remains approximate')
     eye=record.get('eye_surface')
     if eye:
         height=images.get('native_height')

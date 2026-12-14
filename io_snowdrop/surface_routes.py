@@ -1,6 +1,6 @@
 """Trace bounded native surface routes, without executing arbitrary graphs."""
 import math
-from .bv2 import Table, Record, TaggedFloat, compact_float_candidate
+from .bv2 import Table, Record, TaggedFloat, TaggedInt, compact_float_candidate, scalar_literal
 from .graph_bindings import graph_nodes, connections
 from .mmb24 import require
 
@@ -9,8 +9,9 @@ def constant_fields(node):
     kind=node.get('valueType');value=node.get('value')
     from .native_materials import source_value
     row={'value_type':kind,'value':source_value(value)}
-    if kind=='float' and isinstance(value,TaggedFloat):
-        row.update(scalar_word=value.word,scalar_candidate=compact_float_candidate(value.word))
+    if kind=='float' and isinstance(value,(TaggedFloat,TaggedInt)):
+        row.update(scalar_word=value.word,scalar_candidate=scalar_literal(value))
+        if isinstance(value,TaggedInt):row['scalar_storage_mode']=value.mode
     return row
 
 
@@ -21,7 +22,7 @@ def parameter(record,name):
     row=rows[0]
     if row.get('value_type')!='float':return None
     value=row.get('scalar_candidate',row.get('value'))
-    # Integer-valued typed float literals are unresolved except for zero.
+    # Untyped synthetic integers lack storage provenance except zero.
     if isinstance(value,int) and value!=0:return None
     return float(value) if isinstance(value,(int,float)) and math.isfinite(value) else None
 
@@ -111,7 +112,7 @@ def surface_routes(root,labels):
         n=ns[s[0]]
         if n.get('type')!='native:Constant' or n.get('valueType')!='float':return None
         v=n.get('value')
-        return compact_float_candidate(v.word) if isinstance(v,TaggedFloat) else None
+        return scalar_literal(v)
     def alpha_product(s):
         s=unwrap(s)
         if name(s)=='Alpha':return {'texture':None}

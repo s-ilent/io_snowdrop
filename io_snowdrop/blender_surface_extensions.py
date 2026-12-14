@@ -61,6 +61,31 @@ class Nodes:
         return socket.links[0].from_socket if socket.is_linked else tuple(socket.default_value)[:3] if socket.type in ('RGBA','VECTOR') else socket.default_value
 
 
+def apply_hair_histogram(mat,shader,images,record,warn):
+    """Replace direct root-tip preview only for the verified histogram route."""
+    from .hair_surface import float2_pin
+    route=record.get('hair_surface',{}).get('root_to_tip',{}).get('histogram')
+    image=images.get('native_hair')
+    if route is None or image is None:
+        warn('root-to-tip histogram route or hair map unavailable; direct blend preview')
+        return None
+    try:bc=float2_pin(record,'Root-to-Tip BC')
+    except FormatError:bc=None
+    base=shader.inputs['Base Color']
+    mix=base.links[0].from_node if base.is_linked else None
+    if bc is None or mix is None or mix.type!='MIX_RGB' or mix.blend_type!='MIX':
+        warn('root-to-tip histogram parameters or color blend unavailable; direct blend preview')
+        return None
+    position=min(1.,max(0.,bc[0]));contrast=max(0.,bc[1])
+    n=Nodes(mat.node_tree)
+    red=n.sat(n.channel(image,'Red'))
+    factor=n.sat(n.math('ADD',n.math('MULTIPLY',n.math('ADD',n.math('ADD',red,position),route['bias']),contrast),position))
+    n.set(factor,mix.inputs[0])
+    mat['snowdrop_hair_histogram_bias']=route['bias']
+    mat['snowdrop_hair_preview']='Source root/tip histogram and alpha; Marschner lighting remains approximate'
+    return 'source root-to-tip histogram using storage-aware signed bias'
+
+
 def apply_hair_detail(mat,shader,images,record,route,warn):
     """Dry source-map variation, explicit material wetness, no guessed rain."""
     image=images.get('native_hair')

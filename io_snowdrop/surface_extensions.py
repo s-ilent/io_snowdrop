@@ -4,7 +4,7 @@ Only recognized connections and embedded function bodies are translated.
 The adapter remains a Blender preview, not an implementation of engine BRDFs.
 """
 import hashlib
-from .bv2 import Table, TaggedFloat, Record, compact_float_candidate, typed_vector
+from .bv2 import Table, TaggedFloat, Record, compact_float_candidate, typed_vector, scalar_literal
 from .graph_bindings import graph_nodes, connections
 from .mmb24 import require
 
@@ -60,7 +60,7 @@ class Graph:
             return None
         n = self.ns[s[0]]
         v = n.get('value')
-        return compact_float_candidate(v.word) if n.get('type') == 'native:Constant' and n.get('valueType') == 'float' and isinstance(v,TaggedFloat) else None
+        return scalar_literal(v) if n.get('type') == 'native:Constant' and n.get('valueType') == 'float' else None
 
     def texture(self,s):
         s = self.unwrap(s)

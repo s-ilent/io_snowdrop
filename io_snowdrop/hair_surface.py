@@ -4,7 +4,7 @@ Unknown scalar literal semantics are not silently converted into shader values.
 """
 import math
 import struct
-from .bv2 import Table, Record
+from .bv2 import Table, Record, TaggedInt, scalar_literal
 from .graph_bindings import graph_nodes, connections
 from .mmb24 import require
 
@@ -54,17 +54,84 @@ def hair_routes(root, labels):
     hist=[i for i,n in ns.items() if n.get('type')=='internal:LocalCompound' and isinstance(n.get('editorData'),Table) and n.get('editorData').get('nodeName')=='simple_histogram']
     require(len(bc)==len(hist)==1 and inp(source(bc[0],101),'Root-to-Tip BC'),'unrecognized hair histogram')
     require(source(hist[0],101)==(bc[0],16283) and source(hist[0],102)==(bc[0],16282) and source(hist[0],103)==(maps,16282),'unrecognized hair histogram inputs')
-    # Keep the actual local graph, not a guessed interpretation of compact scalars.
+    # Keep the actual local graph and recognize the precise histogram route.
     local=root.get('locComp');require(isinstance(local,Table),'missing hair local compounds')
     from .native_materials import source_value
-    compounds=[]
+    compounds=[]; definitions=[]
     for i in (bc[0],hist[0]):
         uid=ns[i].get('_compuid');c=local.get(uid)
         require(isinstance(uid,Record) and isinstance(c,Table),'missing local compound definition')
         compounds.append(dict(node=i,uid=source_value(uid),definition=source_value(c)))
+        definitions.append(c.get('graph'))
+    histogram_route=histogram_expression(*definitions)
+    # Verify the histogram really feeds the root-to-tip color interpolation.
+    if histogram_route is not None:
+        lerps=[i for i,n in ns.items() if n.get('label')=='Arithmetic/Lerp']
+        def incoming(i,p):
+            rows=[(a,b) for a,b,c,d in edges if (c,d)==(i,p)]
+            return rows[0] if len(rows)==1 else None
+        def matches(i):
+            a,b,c=(incoming(i,p) for p in (1,2,3))
+            return bool(a and b and c and inp(a,'Hair Color Root') and inp(b,'Hair Color Tip')
+                        and c[1]==0 and ns[c[0]].get('label')=='Vector/Smear'
+                        and incoming(c[0],1)==(hist[0],16283))
+        if sum(matches(i) for i in lerps)!=1:histogram_route=None
     return dict(uv_set=0,tiling='Tiling',offset='Offset',ao_uv_set=1 if ao is not None else None,
                 strand_direction=dict(texture='Direction Map UV1',channels='AG',z=0,world_node=target[0]),
-                root_to_tip=dict(texture='Hair Maps UV1',channel='R',parameter='Root-to-Tip BC',compounds=compounds))
+                root_to_tip=dict(texture='Hair Maps UV1',channel='R',parameter='Root-to-Tip BC',compounds=compounds,histogram=histogram_route))
+
+
+def histogram_expression(bc, hist):
+    """Match the complete two-compound arithmetic, retaining the literal atom.
+
+    The pattern is intentionally narrow: no arbitrary graph execution or
+    inferred constants from a compound name alone.
+    """
+    from .mmb24 import FormatError
+    def graph(g):
+        ns=graph_nodes(g); edges=connections(g)
+        def src(i,p):
+            rows=[(a,b) for a,b,c,d in edges if (c,d)==(i,p)]
+            require(len(rows)==1,'histogram input mismatch')
+            return rows[0]
+        def only(kind):
+            ids=[i for i,n in ns.items() if n.get('type')==kind]
+            require(len(ids)==1,'histogram compound IO mismatch')
+            return ids[0]
+        def op(s,label):
+            require(s[1]==0 and ns[s[0]].get('label')==label,'histogram operator mismatch')
+            return s[0]
+        return ns,src,only,op
+    try:
+        ns,src,only,op=graph(bc)
+        i=only('internal:CompoundInputs');o=only('internal:CompoundOutputs')
+        sat=op(src(o,16283),'Arithmetic/Saturate')
+        mx=op(src(o,16282),'Comparison/Max')
+        sp=src(sat,1);require(sp[1]==0 and ns[sp[0]].get('label')=='Vector/Split2','histogram BC split mismatch')
+        require(src(mx,1)==(sp[0],1) and src(sp[0],2)==(i,101),'histogram BC parameter mismatch')
+        cv=op(src(mx,2),'Conversion/Implicit');z=src(cv,1)
+        require(z[1]==0 and ns[z[0]].get('reference')=='float:0','histogram contrast floor mismatch')
+        ns,src,only,op=graph(hist)
+        i=only('internal:CompoundInputs');o=only('internal:CompoundOutputs')
+        outer=op(src(o,16283),'Arithmetic/Saturate')
+        add=op(src(outer,1),'Arithmetic/Add')
+        require(src(add,2)==(i,101),'histogram outer position mismatch')
+        mul=op(src(add,1),'Arithmetic/Multiply')
+        require(src(mul,2)==(i,102),'histogram contrast mismatch')
+        bias_add=op(src(mul,1),'Arithmetic/Add')
+        pos_add=op(src(bias_add,1),'Arithmetic/Add')
+        require(src(pos_add,2)==(i,101),'histogram position mismatch')
+        sat=op(src(pos_add,1),'Arithmetic/Saturate')
+        require(src(sat,1)==(i,103),'histogram texture mismatch')
+        cv=op(src(bias_add,2),'Conversion/Implicit')
+        c,port=src(cv,1);node=ns[c];v=node.get('value')
+        require(port==0 and node.get('type')=='native:Constant' and node.get('valueType')=='float'
+                and isinstance(v,TaggedInt),'histogram bias encoding mismatch')
+        bias=scalar_literal(v)
+        require(bias is not None,'unresolved histogram bias')
+        return dict(bias=bias,word=v.word,storage_mode=v.mode)
+    except (FormatError,AttributeError,KeyError):
+        return None
 
 
 def float2_pin(record,name):
@@ -95,7 +162,7 @@ def tangent_direction(rgba, *, blender_uv=False):
 
 
 def histogram(root_to_tip, position, contrast, bias):
-    """Observed local arithmetic, with unresolved scalar literal supplied explicitly."""
+    """Observed local arithmetic; bias comes from the traced source literal."""
     require(all(map(math.isfinite,(root_to_tip,position,contrast,bias))),'invalid histogram input')
     sat=lambda x:min(1.,max(0.,x))
     position=sat(position);contrast=max(0.,contrast)

@@ -47,6 +47,7 @@ class Document:
     root_word: int
     flagged_count: int
     word_count: int
+    word_modes: tuple = ()
 
     @property
     def root(self):
@@ -79,8 +80,35 @@ def compact_float_candidate(word):
     return value
 
 
-def signed32(word):
-    return word if word<0x80000000 else word-0x100000000
+def signed_word(word, mode):
+    """Sign extend the payload of the observed 6/14/30/32-bit word encoding."""
+    require(mode in range(4),'invalid BV2 word storage mode')
+    bits=(6,14,30,32)[mode]
+    require(0<=word<1<<bits,'BV2 word outside storage width')
+    return word-(1<<bits) if word&(1<<(bits-1)) else word
+
+
+class TaggedInt(int):
+    """Legacy integer view plus storage-aware signed interpretation.
+
+    Graph IDs and other untyped fields keep the original numeric view.
+    Only consumers with a numeric type declaration use signed_value.
+    """
+    def __new__(cls, word, mode):
+        require(word&3==0,'not a BV2 integer atom')
+        value=super().__new__(cls,signed_word(word,3)//4)
+        value.signed_value=signed_word(word,mode)//4
+        value.word=word
+        value.mode=mode
+        return value
+
+
+def scalar_literal(value):
+    """Contextual float declaration: integral atom or compact-float candidate."""
+    if isinstance(value,TaggedInt):return float(value.signed_value)
+    if isinstance(value,TaggedFloat):return compact_float_candidate(value.word)
+    if type(value) is int and value==0:return 0.
+    return None
 
 
 def decode(data, *, max_items=4_000_000):
@@ -89,12 +117,13 @@ def decode(data, *, max_items=4_000_000):
         nonlocal pos
         require(0<=n<=len(data)-pos,f'truncated BV2 at 0x{pos:x}')
         value=data[pos:pos+n];pos+=n;return value
-    def word():
+    def word(with_mode=False):
         first=take(1)[0];mode=first&3
         if mode==3:
             require(first==3,'unsupported BV2 literal marker')
-            return int.from_bytes(take(4),'little')
-        return (first|(int.from_bytes(take((0,1,3)[mode]),'little')<<8))>>2
+            v=int.from_bytes(take(4),'little')
+        else:v=(first|(int.from_bytes(take((0,1,3)[mode]),'little')<<8))>>2
+        return (v,mode) if with_mode else v
     require(bytes(take(5))==b'\xffBV2\x10','unsupported BV2 header')
     ns,nr,flagged,nw,root=(word() for _ in range(5))
     require(ns+nr+nw<=max_items and ns+nr+nw<=len(data)-pos,'BV2 count exceeds budget')
@@ -105,13 +134,16 @@ def decode(data, *, max_items=4_000_000):
         try:text=raw[:-1].decode('utf-8')
         except UnicodeDecodeError as exc:raise FormatError('invalid BV2 UTF-8') from exc
         strings.append(StringEntry(text,length&1))
-    words=tuple(word() for _ in range(nw));tags=tuple(take(nr))
+    encoded=tuple(word(True) for _ in range(nw));words=tuple(v for v,_ in encoded);modes=tuple(m for _,m in encoded);tags=tuple(take(nr))
     require(pos==len(data),'trailing BV2 bytes')
     require(flagged==sum(bool(t&4) for t in tags),'BV2 flagged record count mismatch')
     objects=[Special(i) for i in range(3)];records=[];at=0
-    def atom(v):
+    def atom(index, *, key=False):
+        v=words[index]
         tag=v&3
-        if tag==0:return signed32(v)//4
+        if tag==0:
+            integer=TaggedInt(v,modes[index])
+            return int(integer) if key else integer
         if tag==1:return TaggedFloat(v)
         if tag==2:
             i=v>>3;require(i<len(strings),'BV2 string index out of range');return strings[i].text
@@ -122,14 +154,15 @@ def decode(data, *, max_items=4_000_000):
         else:
             require(t in WIDTHS,f'unsupported BV2 record tag 0x{t:02x}');size=WIDTHS[t]
         require(size<=nw-at,'truncated BV2 record words')
-        row=words[at:at+size];at+=size;record=Record(t,row);records.append(record)
+        row=words[at:at+size];record=Record(t,row);records.append(record)
         if t==0:
-            arr=tuple(atom(v) for v in row[2:2+a]);keys=row[2+a:2+a+b];values=row[2+a+b:]
-            objects.append(Table(arr,tuple((atom(k),atom(v)) for k,v in zip(keys,values))))
+            arr=tuple(atom(i) for i in range(at+2,at+2+a));keys=range(at+2+a,at+2+a+b);values=range(at+2+a+b,at+size)
+            objects.append(Table(arr,tuple((atom(k,key=True),atom(v)) for k,v in zip(keys,values))))
         else:objects.append(record)
+        at+=size
     require(at==nw,'unconsumed BV2 record words')
     require(root&3==3 and 3<=root>>2<len(objects),'invalid BV2 root reference')
-    return Document(tuple(strings),tuple(records),tuple(objects),root,flagged,nw)
+    return Document(tuple(strings),tuple(records),tuple(objects),root,flagged,nw,modes)
 
 
 # Interpret only records with an explicit vector/quaternion value declaration.

@@ -67,3 +67,7 @@ See [surface preview research and validation](research/character_surface_preview
 ### Optional eye parallax and Fresnel coverage (0.50.13)
 
 See [eye parallax and Fresnel previews](research/eye_parallax_fresnel_v05013.md). Eye parallax is opt-in because the original engine environment multiplier is unknown.
+
+### BV2 scalar storage (0.50.15)
+
+See [signed scalar storage and histogram validation](research/bv2_signed_scalar_storage_v05015.md).
