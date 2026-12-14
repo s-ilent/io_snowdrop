@@ -13,6 +13,7 @@ from .assembly import assemble
 from .presentation import blender_uv,blender_tangent,blender_triangles,bone_categories,alternate_sections,TextureLookup
 from .coordinates import axis_matrix, axis_convention
 from .topology import reconstruct, tangent_correction
+from .blender_rig_precision import create_edit_bones, initialize_affine_pose
 
 
 def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pack_textures, *, correct_tangents=False, eye_parallax_scale=0.):
@@ -109,7 +110,7 @@ def store_source_tangent_correction(mesh, tangents, warnings):
     return True
 
 
-def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True, resource_root='', compatible_skeletons=False, *, reconstruct_topology=True, auto_materials=True, material_graphs=None, eye_parallax_scale=0., hierarchy_animation=''):
+def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True, resource_root='', compatible_skeletons=False, *, reconstruct_topology=True, auto_materials=True, material_graphs=None, eye_parallax_scale=0., hierarchy_animation='', raw_correctives=True):
     require(math.isfinite(eye_parallax_scale) and 0<=eye_parallax_scale<=1,'invalid eye preview environment scale')
     decoded=[]; lod_selection=[]; model_sources=[]
     for p in paths:
@@ -209,23 +210,29 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
     try:
         arm=bpy.data.armatures.new(col.name+'_Rig');arms.append(arm);rig=bpy.data.objects.new(arm.name,arm);objects.append(rig);col.objects.link(rig);rig.show_in_front=True;arm.display_type='STICK'
         for obj in selected: obj.select_set(False)
-        rig.select_set(True);context.view_layer.objects.active=rig;bpy.ops.object.mode_set(mode='EDIT')
-        edits=[]
-        for i,m in enumerate(mats):
-            e=arm.edit_bones.new(rig_names[i]);edits.append(e); require(e.name==rig_names[i],'bone name collision')
-            # Blender stores head/tail in float32 and reconstructs the rest axis.
-            # Set the final endpoints first. Near -Y, even tiny rounding changes
-            # the zero-roll frame; matrix assignment followed by length changes
-            # can leave a stale roll relative to the actual stored direction.
-            target=m.to_3x3()
-            e.head=m.translation;e.tail=e.head+target@Vector((0,.05,0))
-            e.roll=0.
-            zero=e.matrix.to_3x3()
-            z=target.col[2]
-            e.roll=math.atan2(z.dot(zero.col[0]),z.dot(zero.col[2]))
-        for i,p in enumerate(parents):
-            if p>=0:edits[i].parent=edits[p]
-        bpy.ops.object.mode_set(mode='OBJECT')
+        rig.select_set(True);context.view_layer.objects.active=rig
+        create_edit_bones(rig,rig_names,mats,parents)
+        if nodes is not None:
+            try:
+                precision=initialize_affine_pose(context,rig,nodes,mats,basis,expected_poses)
+                precision['precision_retry']=False
+            except FormatError as exc:
+                # A different rigid display rest frame leaves the source
+                # pose and palette inverse binds unchanged. Rebuild before
+                # publishing any bone metadata or creating mesh objects.
+                initial_error=str(exc)
+                nodes,maps,default=build_plan(bones,all_meshes,names,
+                    compensate_scale=compensate_scale,precision_frames=True)
+                frames=[n.rest.tolist() for n in nodes];exact=default
+                mesh_maps={id(m):mp for m,mp in zip(all_meshes,maps)}
+                expected_poses,_=evaluate(nodes)
+                rig_names=[n.name for n in nodes];parents=[n.parent for n in nodes]
+                mats=[basis@Matrix(x)@basis.inverted() for x in frames]
+                create_edit_bones(rig,rig_names,mats,parents)
+                precision=initialize_affine_pose(context,rig,nodes,mats,basis,expected_poses)
+                precision.update(precision_retry=True,initial_error=initial_error)
+                warnings.append(f"Precision rest frames used; pose error {precision['max_pose_error']:.6g}; original source pose retained")
+            rig['snowdrop_rig_precision']=json.dumps(precision,allow_nan=False)
         rig['source_raw_axes']=raw_axes;rig['source_axis_convention']=axis_convention(raw_axes)
         for i,b in enumerate(bones):
             bone=arm.bones[names[i]];bone['source_index']=i;bone['source_name']=b.name;bone['source_local_matrix']=list(b.matrix);bone['source_rest_global']=[v for row in frames[i] for v in row]
@@ -246,21 +253,9 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         else:
             helpers=arm.collections.new('Snowdrop deform helpers')
             for i,n in enumerate(nodes):
-                bone=arm.bones[n.name];bone.use_deform=n.deform;bone.inherit_scale='NONE' if n.compensate_scale else 'FULL';bone.use_inherit_rotation=True;bone.use_local_location=True
                 if i>=len(bones):
-                    helpers.assign(bone);bone['source_index']=n.source_index
-                pb=rig.pose.bones[n.name];pb.rotation_mode='QUATERNION'
-                pb.matrix_basis=basis@Matrix(n.basis.tolist())@basis.inverted()
+                    bone=arm.bones[n.name];helpers.assign(bone);bone['source_index']=n.source_index
             helpers.is_visible=False
-            context.view_layer.update()
-            evaluated=rig.evaluated_get(context.evaluated_depsgraph_get())
-            for n,expected in zip(nodes,expected_poses):
-                actual=evaluated.pose.bones[n.name].matrix
-                target=basis@Matrix(expected.tolist())@basis.inverted()
-                error=max(abs(actual[i][j]-target[i][j]) for i in range(4) for j in range(4))
-                if error>=1e-4:
-                    rest_error=max(abs(arm.bones[n.name].matrix_local[i][j]-mats[rig_names.index(n.name)][i][j]) for i in range(4) for j in range(4))
-                    require(False,f'affine pose validation failed: {n.name} (pose error {error:.6g}, rest error {rest_error:.6g}, axes {axis_convention(raw_axes)}, mode {rig_mode})')
             rig['snowdrop_rig_mode']='Experimental source-pose controls and per-bind deform chains'
             rig['source_scale_inheritance']='NONE' if compensate_scale else 'FULL'
             rig['source_control_count']=len(bones)
@@ -315,13 +310,23 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                             groups[bi]=obj.vertex_groups.new(name=group_name)
                         groups[bi].add([vi],w,'REPLACE')
                 if morphs and m.morphs:
-                    obj.shape_key_add(name='Basis',from_mix=False)
-                    obj.data.shape_keys.use_relative=True
-                    for name,deltas in m.morphs.items():
-                        key=obj.shape_key_add(name=name,from_mix=False);key.data.foreach_set('co',[v for p,i in zip(positions,point_ids) for v in p+axis@Vector(deltas[i])])
-                        key.value=0.
-                    obj.active_shape_key_index=0
-                    obj['snowdrop_morph_mode']='Experimental direct half4 XYZ delta; corrective driver graph not reconstructed'
+                    # CORR_ is an observed naming convention, not a general
+                    # facial graph evaluator. The MMB source Text retains all
+                    # raw deltas even when keys are withheld from the UI.
+                    visible={name:deltas for name,deltas in m.morphs.items()
+                             if raw_correctives or native_facial or not name.casefold().startswith('corr_')}
+                    omitted=[name for name in m.morphs if name not in visible]
+                    if omitted:
+                        obj['snowdrop_withheld_correctives']=json.dumps(omitted)
+                        warnings.append(f'{m.name}: {len(omitted)} raw corrective shapes retained in source metadata; enable Include raw CORR_ shapes or native facial drivers to create keys')
+                    if visible:
+                        obj.shape_key_add(name='Basis',from_mix=False)
+                        obj.data.shape_keys.use_relative=True
+                        for name,deltas in visible.items():
+                            key=obj.shape_key_add(name=name,from_mix=False);key.data.foreach_set('co',[v for p,i in zip(positions,point_ids) for v in p+axis@Vector(deltas[i])])
+                            key.value=0.
+                        obj.active_shape_key_index=0
+                        obj['snowdrop_morph_mode']='Experimental direct half4 XYZ delta; raw corrective targets are not standalone expressions'
                 if m.palette:
                     mod=obj.modifiers.new('Snowdrop skin','ARMATURE');mod.object=rig;mod.use_deform_preserve_volume=False
                 else:
@@ -411,6 +416,7 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     rig_mode:EnumProperty(name='Rig mode',items=[('auto','Automatic (prefer neutral bind)','Use neutral bind if possible; otherwise use source pose. Animation support depends on the resulting rig'),('bind','Neutral bind (no imported Actions)','Require consistent neutral bind-space rig'),('affine','Source pose (animation-ready)','Source controls and per-bind deform chains; supports imported skeletal Actions'),('affine_compensated','Source pose (compensated scale)','Experimental: do not inherit parent scale on source controls; preserve scaled joint positions and full scale on deform helpers')],default='affine')
     compatible_skeletons:BoolProperty(name='Merge compatible skeletons',description='Match bones by name and parent; resolve local pose differences only when geometry-dependent owners agree. Reject conflicting active transforms',default=True)
     morphs:BoolProperty(name='Import morph targets (experimental)',description='Create editable shape keys, initially at zero weight',default=False)
+    raw_correctives:BoolProperty(name='Include raw CORR_ shapes',description='Raw corrective deltas can distort when manually activated without their driver; source data is always retained',default=False)
     hierarchy_animation:StringProperty(name='Animation hierarchy override (ANIM)',description='Optional full-skeleton clip with alternate parent hierarchy (e.g. Rayman co-op hub); creates a separate compatible rig',subtype='FILE_PATH')
     deduplicate:BoolProperty(name='Deduplicate identical sections',default=True)
     reconstruct_topology:BoolProperty(name='Reconstruct connected topology',description='Join compatible split boundary vertices for editing; disable to retain source render vertex indices. Does not disable normal-map correction',default=True)
@@ -427,7 +433,7 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     use_legacy_preview:BoolProperty(name='Legacy preview (without native graph)',default=True)
     def execute(self,context):
         paths=[Path(self.directory)/f.name for f in self.files] or [Path(self.filepath)]
-        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial,bpy.path.abspath(self.preview_profile) if self.preview_profile else '',self.use_legacy_preview,bpy.path.abspath(self.resource_root) if self.resource_root else '',self.compatible_skeletons,reconstruct_topology=self.reconstruct_topology,auto_materials=self.auto_materials,eye_parallax_scale=self.eye_parallax_scale,hierarchy_animation=bpy.path.abspath(self.hierarchy_animation) if self.hierarchy_animation else '')
+        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial,bpy.path.abspath(self.preview_profile) if self.preview_profile else '',self.use_legacy_preview,bpy.path.abspath(self.resource_root) if self.resource_root else '',self.compatible_skeletons,reconstruct_topology=self.reconstruct_topology,auto_materials=self.auto_materials,eye_parallax_scale=self.eye_parallax_scale,hierarchy_animation=bpy.path.abspath(self.hierarchy_animation) if self.hierarchy_animation else '',raw_correctives=self.raw_correctives)
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         for obj in context.selected_objects: obj.select_set(False)
         rig.select_set(True);context.view_layer.objects.active=rig

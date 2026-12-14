@@ -61,6 +61,9 @@ class TaggedFloat(float):
         value.word = word
         return value
 
+    def __reduce__(self):
+        return type(self),(self.word,)
+
 
 def compact_float_candidate(word):
     """Observed compact scalar hypothesis, separate from the legacy BV2 view.
@@ -101,6 +104,9 @@ class TaggedInt(int):
         value.word=word
         value.mode=mode
         return value
+
+    def __reduce__(self):
+        return type(self),(self.word,self.mode)
 
 
 def scalar_literal(value):

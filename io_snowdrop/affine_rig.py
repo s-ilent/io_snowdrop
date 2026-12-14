@@ -5,6 +5,7 @@ All dynamic controls are TRS; constant affine bind corrections can require two
 TRS factors. Deform helpers always use full parent-scale inheritance.
 """
 from dataclasses import dataclass
+from itertools import permutations, product
 import numpy as np
 from .mmb24 import require
 
@@ -33,6 +34,21 @@ def frame(m):
     """Proper rigid frame at the affine pivot, including reflected inputs."""
     u,_,v=np.linalg.svd(m[:3,:3]);u[:,-1]*=np.linalg.det(u@v)
     r=np.eye(4);r[:3,:3]=u@v;r[:3,3]=m[:3,3]
+    return r
+
+
+# Proper signed permutations: numerically stable alternatives to arbitrary
+# Blender edit-bone axes. Only used when the original native pose gate fails.
+_AXIS_FRAMES=np.array([q for order in permutations(range(3))
+                      for signs in product((-1.,1.),repeat=3)
+                      for q in (np.eye(3)[:,order]*np.array(signs),)
+                      if np.linalg.det(q)>0])
+
+
+def precision_frame(m):
+    r=frame(m)
+    # Maximize the Frobenius inner product (nearest proper axis frame).
+    r[:3,:3]=_AXIS_FRAMES[np.argmax(np.sum(_AXIS_FRAMES*r[:3,:3],axis=(1,2)))]
     return r
 
 
@@ -72,7 +88,7 @@ def compose_pose(parent,local,compensate_scale=False):
     return result
 
 
-def build_plan(bones,meshes,names, *, compensate_scale=False):
+def build_plan(bones,meshes,names, *, compensate_scale=False, precision_frames=False):
     """Return nodes, one bone-index -> deform-node map per mesh, source globals.
 
     Dynamic controls have source-global rigid rests. Every distinct palette bind
@@ -80,10 +96,11 @@ def build_plan(bones,meshes,names, *, compensate_scale=False):
     """
     require(len(names)==len(bones) and len(set(names))==len(names),'invalid control names')
     nodes=[];globals_=[];used=set(names);cache={};maps=[]
+    rest_frame=precision_frame if precision_frames else frame
     for i,(bone,name) in enumerate(zip(bones,names)):
         p=bone.parent;require(-1<=p<i,'invalid hierarchy')
         local=matrix(bone.matrix);g=local if p<0 else compose_pose(globals_[p],local,compensate_scale)
-        r=frame(g);basis=np.linalg.inv(r)@(local if p<0 else nodes[p].rest@local)
+        r=rest_frame(g);basis=np.linalg.inv(r)@(local if p<0 else nodes[p].rest@local)
         require(trs_error(basis)<=TOL,'source control requires shear: '+name)
         nodes.append(Node(name,p,r,basis,False,i,compensate_scale));globals_.append(g)
     def unique():
@@ -96,7 +113,7 @@ def build_plan(bones,meshes,names, *, compensate_scale=False):
             require(0<=i<len(bones),'palette index outside skeleton')
             key=(i,tuple(raw))
             if key not in cache:
-                ib=matrix(raw);rest=frame(np.linalg.inv(ib))
+                ib=matrix(raw);rest=rest_frame(np.linalg.inv(ib))
                 correction=np.linalg.inv(rest)@nodes[i].rest@ib@rest
                 chain=factors(correction);parent=i
                 for j,basis in enumerate(chain):
