@@ -11,11 +11,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 769ab481dba84a0eff52621bbd5404d9c89428bc
+          ref: bd5f1ba2aff8b757d27bce2a6d24b045ca4b5458
           persist-credentials: false
-      - run: git archive --format=zip --prefix=io_snowdrop/ --output=io_snowdrop-769ab48.zip HEAD
+      - run: git archive --format=zip --prefix=io_snowdrop/ --output=io_snowdrop-bd5f1ba.zip HEAD
       - uses: actions/upload-artifact@v4
         with:
-          name: io_snowdrop-769ab48
-          path: io_snowdrop-769ab48.zip
+          name: io_snowdrop-bd5f1ba
+          path: io_snowdrop-bd5f1ba.zip
           retention-days: 1
