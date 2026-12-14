@@ -142,9 +142,12 @@ def load_materials(path, *, sources=None, diagnostics=None, resource_root=''):
         from .eye_surface import eye_routes
         from .hair_surface import hair_routes
         from .surface_routes import surface_routes
+        from .surface_extensions import extension_routes
         for label,fn,target in [('dry PBR',pbr_channels,channels),('eye',eye_routes,eyes),('hair',hair_routes,hair),('surface',surface_routes,surfaces)]:
             try:target[shader]=fn(sg,maps[shader])
             except FormatError as exc:diagnostics.append(shader+' '+label+': '+str(exc))
+        try:surfaces[shader].update(extension_routes(sg,maps[shader]))
+        except FormatError as exc:diagnostics.append(shader+' surface extension: '+str(exc))
     rows=material_records(root,maps)
     for row in rows:
         row['visuals_sha256']=sources.entries['visuals']['sha256'];row['shadergraph_sha256']=hashes[row['shader']]

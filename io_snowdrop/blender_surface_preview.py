@@ -84,6 +84,15 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1., eye_paral
                 notes.append('SSS thickness/metal gate and authored mm distance; Principled radius/color approximation')
     elif (value('SSS_PathDistance') or 0)>0 and not record.get('eye_surface'):
         warn('native SSS route not reconstructed')
+    from .blender_surface_extensions import apply_hair_detail, apply_sheen
+    emission=routes.get('emission')
+    if emission:
+        if not emission['connected_to_object_result']:
+            notes.append('EmiCalc recorded but disconnected at object result; no inferred emission')
+        else:warn('connected emissive route retained; emission conversion not implemented')
+    if routes.get('sheen'):
+        result=apply_sheen(mat,shader,images,record,warn)
+        if result:notes.append(result)
     if record.get('hair_surface'):
         rough=value('Roughness');spec=value('Specular')
         if rough is not None and 0<=rough<=1:
@@ -94,6 +103,9 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1., eye_paral
         if images.get('hair_direction') is not None and shader.inputs['Tangent'].is_linked:
             shader.inputs['Anisotropic'].default_value=.5
             notes.append('hair strand tangent and dry roughness; preview anisotropy 0.5 (not a source BRDF parameter)')
+        if routes.get('hair_detail'):
+            result=apply_hair_detail(mat,shader,images,record,routes['hair_detail'],warn)
+            if result:notes.append(result)
         notes.append('root-to-tip direct blend; histogram and Marschner lighting remain unresolved')
     eye=record.get('eye_surface')
     if eye:
