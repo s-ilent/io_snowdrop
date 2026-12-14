@@ -26,10 +26,44 @@ def _deformation_dependencies(bones, meshes):
     return active
 
 
-def merge_compatible(decoded, *, allow_unused_pose_differences=False):
+def _union_bones(decoded, file_names, order):
+    """Append missing branches in stable parent-before-child order.
+
+    Explicitly selected components must form a connected overlap graph via
+    non-root bones. A shared generic root alone is insufficient evidence.
+    Do not attach independent rigs or reparent any bone.
+    """
+    anchor=order[0]
+    root_names=[{b.name for b in row[1] if b.parent<0} for row in decoded]
+    nonroots=[set(names)-roots for names,roots in zip(file_names,root_names)]
+    reached={anchor}
+    while True:
+        shared=set().union(*(nonroots[i] for i in reached))
+        expanded=reached|{i for i in order if nonroots[i]&shared}
+        if expanded==reached:break
+        reached=expanded
+    require(len(reached)==len(decoded),
+            'skeleton union requires connected shared non-root controls; import unrelated rigs separately')
+    bones=list(decoded[anchor][1]);canonical=dict(file_names[anchor])
+    for fi in order[1:]:
+        for b in decoded[fi][1]:
+            if b.name in canonical:continue
+            require(b.parent>=0,'skeleton union cannot introduce an independent root: '+b.name)
+            parent=decoded[fi][1][b.parent].name
+            require(parent in canonical,'missing union parent: '+parent)
+            canonical[b.name]=len(bones)
+            # The auxiliary index is file-local; the canonical auxiliary map
+            # is returned separately and the original record remains untouched.
+            bones.append(replace(b,parent=canonical[parent],auxiliary_index=65535))
+    return bones,canonical
+
+
+def merge_compatible(decoded, *, allow_unused_pose_differences=False, allow_union=False):
     """Use one selected superset skeleton; remap only conversion meshes by name.
 
-    Keep a strict subset/superset contract, unique names and equal parent names.
+    By default keep a strict subset/superset contract. Explicit allow_union
+    permits a connected union of compatible branches. Require unique names
+    and equal parent names.
     Original skeletons, auxiliary indices, matrices and geometry are untouched.
     Return canonical bones, remapped decoded tuples, chosen auxiliary matrices,
     and an explicit mapping/provenance report. No retargeting or pose blending.
@@ -45,19 +79,24 @@ def merge_compatible(decoded, *, allow_unused_pose_differences=False):
         return result
     file_names = [names(row[1]) for row in decoded]
     dependencies = [_deformation_dependencies(row[1],row[3]) for row in decoded]
-    if allow_unused_pose_differences:
+    if allow_unused_pose_differences or allow_union:
         # Equal-sized candidate skeletons: prefer the broader geometry owner,
         # then a stable path order, not file-picker ordering.
         anchor = min(range(len(decoded)), key=lambda i: (-len(decoded[i][1]),
                      -len(dependencies[i]), str(decoded[i][0])))
     else:
         anchor = max(range(len(decoded)), key=lambda i: len(decoded[i][1]))
+    order=[anchor]+sorted((i for i in range(len(decoded)) if i!=anchor),key=lambda i:str(decoded[i][0]))
     bones = list(decoded[anchor][1])
-    canonical = file_names[anchor]
+    canonical = dict(file_names[anchor])
+    union_needed=any(not set(local).issubset(canonical) for local in file_names)
+    if union_needed and allow_union:
+        require(len({str(row[0]) for row in decoded})==len(decoded),'duplicate component path')
+        bones,canonical=_union_bones(decoded,file_names,order)
     roots = {b.name for b in bones if b.parent<0}
     auxiliary = {}; auxiliary_owner = {}; maps = {}; remapped = []; max_local_delta=0.; max_aux_delta=0.
     # Anchor wins for roundoff-equivalent auxiliary data, independent of traversal order.
-    for fi in [anchor]+[i for i in range(len(decoded)) if i!=anchor]:
+    for fi in order:
         path,bs,aux,meshes = decoded[fi]; local = file_names[fi]
         require(set(local).issubset(canonical) and {b.name for b in bs if b.parent<0}.issubset(roots),
                 'no compatible superset skeleton for '+str(path))
@@ -108,7 +147,11 @@ def merge_compatible(decoded, *, allow_unused_pose_differences=False):
         remapped.append((path,bs,aux,converted))
     aux_matrices={i:tuple(tuple(raw[j*3+k] for j in range(4)) for k in range(3))+((0,0,0,1),)
                   for i,raw in auxiliary.items()}
+    added=[{'bone':b.name,'parent':bones[b.parent].name if b.parent>=0 else None,
+            'sources':[str(decoded[fi][0]) for fi in order if b.name in file_names[fi]]}
+           for b in bones[len(decoded[anchor][1]):]]
     report={'schema':'snowdrop.skeleton_merge/1','anchor':str(decoded[anchor][0]),'roundoff_tolerance':ROUND_OFF,
+            'mode':'union' if added else 'superset','added_bones':added,'canonical_bone_count':len(bones),
             'max_local_delta':max_local_delta,'max_auxiliary_delta':max_aux_delta,
             'files':[{'path':str(row[0]),'file_to_canonical':maps[i]} for i,row in enumerate(decoded)],
             'auxiliary_sources':{str(i):path for i,path in auxiliary_owner.items()},
