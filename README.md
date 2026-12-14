@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.50.2
+# Snowdrop Blender Tools — v0.50.16
 
 Experimental source-driven Blender importer and standalone SDF resource browser, developed against Rayman Legends Retold (also called Rayman Legend Untold in earlier research). No game assets are distributed.
 
@@ -6,7 +6,7 @@ Experimental source-driven Blender importer and standalone SDF resource browser,
 
 Requires Blender 4.5 or newer. Download the repository, zip the **io_snowdrop/** directory (including its profiles subdirectory) at the archive root, then install that ZIP using Blender's Install from Disk and enable Snowdrop Blender Tools. Restart Blender after updating.
 
-The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.11.
+The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.16.
 
 ## Import a character
 
@@ -71,3 +71,7 @@ See [eye parallax and Fresnel previews](research/eye_parallax_fresnel_v05013.md)
 ### BV2 scalar storage (0.50.15)
 
 See [signed scalar storage and histogram validation](research/bv2_signed_scalar_storage_v05015.md).
+
+### Material milestone closure (0.50.16)
+
+See [material closure and validation](research/material_closure_v05016.md). Next: conservative skeleton union and source-driven character assembly.

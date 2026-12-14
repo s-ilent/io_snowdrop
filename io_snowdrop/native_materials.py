@@ -27,8 +27,12 @@ def shader_inputs(root):
     pins=nodes[0].get('pins');require(isinstance(pins,Table) and not pins.pairs,'invalid shader input pins')
     result={}
     for p in pins.array:
+        require(isinstance(p,Table),'invalid shader input declaration')
         i=p.get('id');name=p.get('name')
-        require(isinstance(i,int) and isinstance(name,str) and i not in result,'invalid shader input declaration')
+        require(isinstance(i,int) and not isinstance(i,bool) and i not in result
+                and (name is None or isinstance(name,str)),'invalid shader input declaration')
+        # An ID-only declaration is observed in native graphs. Keep its ID
+        # and null label; never infer a material semantic for unnamed pins.
         result[i]=name
     return result
 

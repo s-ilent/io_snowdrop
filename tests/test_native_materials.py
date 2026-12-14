@@ -18,6 +18,29 @@ class NativeMaterialTests(unittest.TestCase):
         self.assertEqual(roles['base_color'],'art/tex.dds');self.assertEqual(roles['hair_root'],[1.,0.,0.,1.]);self.assertEqual(r['inputs'][-1]['source_pin'],109)
         self.assertEqual(r['inputs'][1]['value']['words'],[1065353216,0,0])
 
+    def test_unnamed_shader_pins_keep_identity(self):
+        shader=g({1:t(type='native:ShaderInputs',pins=Table((
+            t(id=107,name='Color'),t(id=108),t(id=109)),()))},[])
+        labels=shader_inputs(shader)
+        self.assertEqual(labels,{107:'Color',108:None,109:None})
+        graph=g({2:t(type='prefab:MeshSkinned',ModelFile='art/model.mmb',MeshName='face',ShaderFile='shader'),
+                 3:c('art/color.dds','texture'),4:c('art/unknown.dds','texture')},
+                [(3,0,2,9107),(4,0,2,9108),(4,0,2,9109)])
+        row=material_records(graph,{'shader':labels})[0]
+        self.assertEqual([(x['pin'],x['name']) for x in row['inputs']],
+                         [(9107,'Color'),(9108,None),(9109,None)])
+        roles=roles_for(row)
+        self.assertEqual(roles['base_color'],'art/color.dds')
+        self.assertEqual(roles['source_texture_9108'],'art/unknown.dds')
+        self.assertEqual(roles['source_texture_9109'],'art/unknown.dds')
+
+    def test_invalid_shader_pins_still_rejected(self):
+        for pins in ((t(id=108),t(id=108,name='Color')),
+                     (t(id=108,name=42),),(t(name='Color'),),('not a table',)):
+            shader=g({1:t(type='native:ShaderInputs',pins=Table(pins,()))},[])
+            with self.assertRaisesRegex(FormatError,'invalid shader input declaration'):
+                shader_inputs(shader)
+
     def test_dry_material_trace(self):
         ns={1:t(type='native:ShaderInputs'),2:t(type='internal:Reroute'),3:t(type='internal:Compound',name='shd_texture sampler'),4:t(type='internal:TypeSelectByLabel',label='Vector/Split4'),5:t(type='internal:Compound',name='shd_metadata average result'),6:t(type='internal:Group',editorData=t(nodeName='shd_asset wetness')),7:t(type='internal:SharedBuiltin',reference='float:0')}
         es=[(1,108,2,128),(2,0,3,101),(3,16283,4,4),(4,1,6,102),(6,16282,5,103),(4,0,5,104)]
