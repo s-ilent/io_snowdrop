@@ -64,3 +64,6 @@ See [Automatic material discovery](research/automatic_material_discovery_v05011.
 
 See [surface preview research and validation](research/character_surface_preview_v05012.md). Alpha, SSS, hair and eye preview routes are source-aware but are not original shader parity.
 
+### Optional eye parallax and Fresnel coverage (0.50.13)
+
+See [eye parallax and Fresnel previews](research/eye_parallax_fresnel_v05013.md). Eye parallax is opt-in because the original engine environment multiplier is unknown.

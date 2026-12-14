@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 import bpy
 from .jsontext import json_text
-from bpy.props import BoolProperty, CollectionProperty, IntProperty, StringProperty, EnumProperty
+from bpy.props import BoolProperty, CollectionProperty, IntProperty, FloatProperty, StringProperty, EnumProperty
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Matrix, Vector
 from .mmb24 import decode, FormatError, require
@@ -15,7 +15,7 @@ from .coordinates import axis_matrix, axis_convention
 from .topology import reconstruct, tangent_correction
 
 
-def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pack_textures, *, correct_tangents=False):
+def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pack_textures, *, correct_tangents=False, eye_parallax_scale=0.):
     mat=bpy.data.materials.new(mesh.name); created.append(mat); mat.use_nodes=True
     shader=next(n for n in mat.node_tree.nodes if n.type=='BSDF_PRINCIPLED')
     shader.inputs['Roughness'].default_value=.5
@@ -76,7 +76,7 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
         else:tree.links.new(tex.outputs['Color'],shader.inputs[{'base_color':'Base Color','roughness':'Roughness','metallic':'Metallic'}[role]])
     if native:
         from .blender_surface_preview import apply_surface_preview
-        apply_surface_preview(mat,shader,roles,warnings,unit_scale=bpy.context.scene.unit_settings.scale_length)
+        apply_surface_preview(mat,shader,roles,warnings,unit_scale=bpy.context.scene.unit_settings.scale_length,eye_parallax_scale=eye_parallax_scale,correct_tangents=correct_tangents)
     return mat
 
 
@@ -109,7 +109,8 @@ def store_source_tangent_correction(mesh, tangents, warnings):
     return True
 
 
-def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True, resource_root='', compatible_skeletons=False, *, reconstruct_topology=True, auto_materials=True, material_graphs=None):
+def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True, resource_root='', compatible_skeletons=False, *, reconstruct_topology=True, auto_materials=True, material_graphs=None, eye_parallax_scale=0.):
+    require(math.isfinite(eye_parallax_scale) and 0<=eye_parallax_scale<=1,'invalid eye preview environment scale')
     decoded=[]; lod_selection=[]; model_sources=[]
     for p in paths:
         p=Path(p); selection=[]; source={}
@@ -311,9 +312,9 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                     mod=obj.modifiers.new('Snowdrop skin','ARMATURE');mod.object=rig;mod.use_deform_preserve_volume=False
                 else:
                     obj['snowdrop_static_geometry']=True
-                mat=material_for(m,lookup,section.roles,materials,images,warnings,image_cache,pack_textures,correct_tangents=correct_tangents)
+                mat=material_for(m,lookup,section.roles,materials,images,warnings,image_cache,pack_textures,correct_tangents=correct_tangents,eye_parallax_scale=eye_parallax_scale)
                 mesh.materials.append(mat)
-                image_roles=sorted(n.label for n in mat.node_tree.nodes if n.type=='TEX_IMAGE' and n.image is not None)
+                image_roles=sorted({n.label for n in mat.node_tree.nodes if n.type=='TEX_IMAGE' and n.image is not None and n.label!='POM Height.R'})
                 material_kind='native' if 'native_material' in section.roles else 'preview' if section.roles else 'unassigned'
                 material_status={'model':str(section.path),'mesh':m.name,'kind':material_kind,'image_roles':image_roles}
                 material_summary.append(material_status)
@@ -401,13 +402,14 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     textures:StringProperty(name='Texture directory',subtype='DIR_PATH')
     native_graph:StringProperty(name='Native visuals/gear graph override',subtype='FILE_PATH')
     auto_materials:BoolProperty(name='Discover native materials',description='Use exact source model and mesh targets from available visuals/gear graphs',default=True)
+    eye_parallax_scale:FloatProperty(name='Eye parallax preview scale',description='Explicit environment UV multiplier; zero disables. Original engine scale unknown',default=0.,min=0.,max=1.,precision=5)
     resource_root:StringProperty(name='Extracted resource root (optional)',subtype='DIR_PATH')
     native_facial:BoolProperty(name='Native facial drivers (experimental)',default=False)
     preview_profile:StringProperty(name='Custom preview profile (optional)',subtype='FILE_PATH')
     use_legacy_preview:BoolProperty(name='Legacy preview (without native graph)',default=True)
     def execute(self,context):
         paths=[Path(self.directory)/f.name for f in self.files] or [Path(self.filepath)]
-        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial,bpy.path.abspath(self.preview_profile) if self.preview_profile else '',self.use_legacy_preview,bpy.path.abspath(self.resource_root) if self.resource_root else '',self.compatible_skeletons,reconstruct_topology=self.reconstruct_topology,auto_materials=self.auto_materials)
+        try:col,rig,warnings=import_models(context,paths,self.lod,self.morphs,bpy.path.abspath(self.textures) if self.textures else '',self.raw_axes,self.deduplicate,self.show_alternates,self.pack_textures,self.lod_mode,self.rig_mode,bpy.path.abspath(self.native_graph) if self.native_graph else '',self.native_facial,bpy.path.abspath(self.preview_profile) if self.preview_profile else '',self.use_legacy_preview,bpy.path.abspath(self.resource_root) if self.resource_root else '',self.compatible_skeletons,reconstruct_topology=self.reconstruct_topology,auto_materials=self.auto_materials,eye_parallax_scale=self.eye_parallax_scale)
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         for obj in context.selected_objects: obj.select_set(False)
         rig.select_set(True);context.view_layer.objects.active=rig

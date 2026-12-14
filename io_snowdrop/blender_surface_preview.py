@@ -4,7 +4,7 @@ import struct
 from .surface_routes import parameter
 
 
-def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1.):
+def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1., eye_parallax_scale=0., correct_tangents=False):
     record=roles.get('native_material')
     if not record:return
     tree=mat.node_tree;nodes=tree.nodes;links=tree.links
@@ -31,7 +31,22 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1.):
         if factor is None or not 0<=factor<=1:
             factor=1.;warn('dynamic/unresolved Alpha; preview uses 1')
         role={'Color':'base_color','Hair Maps UV1':'native_hair'}.get(alpha['texture'])
-        if role is not None:
+        if alpha.get('mode')=='fresnel':
+            amount,inner,outer=(value(alpha[k]) for k in ('amount','inner','outer'))
+            if amount is not None and 0<amount<=1 and inner is not None and outer is not None:
+                geometry=nodes.new('ShaderNodeNewGeometry')
+                dot=nodes.new('ShaderNodeVectorMath');dot.operation='DOT_PRODUCT'
+                links.new(geometry.outputs['Normal'],dot.inputs[0]);links.new(geometry.outputs['Incoming'],dot.inputs[1])
+                def sat(v):return mathnode('MINIMUM',mathnode('MAXIMUM',v,0.),1.)
+                angle=mathnode('SUBTRACT',1.,sat(dot.outputs['Value']))
+                t=sat(mathnode('DIVIDE',mathnode('SUBTRACT',angle,1.-amount),amount))
+                smooth=mathnode('MULTIPLY',mathnode('MULTIPLY',t,t),mathnode('SUBTRACT',3.,mathnode('MULTIPLY',2.,t)))
+                opacity=sat(mathnode('ADD',inner,mathnode('MULTIPLY',smooth,outer-inner)))
+                links.new(mathnode('MULTIPLY',opacity,factor,'Source Fresnel opacity'),shader.inputs['Alpha'])
+                mat.surface_render_method='DITHERED'
+                notes.append('Fresnel opacity using camera-facing surface normal; refraction and engine LOD camera not reconstructed')
+            else:warn('dynamic/unresolved Fresnel opacity; opaque preview')
+        elif role is not None:
             tex=images.get(role)
             if tex is not None:
                 links.new(mathnode('MULTIPLY',tex.outputs['Alpha'],factor,'Source texture alpha × material Alpha'),shader.inputs['Alpha'])
@@ -43,6 +58,7 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1.):
             notes.append('material Alpha only; no diffuse-alpha inference')
     elif 'Alpha' in {r.get('name') for r in record['inputs']}:
         warn('native opacity route not reconstructed')
+    if routes.get('transmission_opacity'):warn('sun-dependent thin-surface transmission not reconstructed; preserved source route')
     sss=routes.get('sss')
     if sss:
         distance=value(sss['distance'])
@@ -85,18 +101,42 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1.):
         normal=shader.inputs['Normal']
         src=normal.links[0].from_node if normal.is_linked else None
         iris=value('Iris_Normal_Intensity');coat=value('Clearcoat_Normal_Intensity')
+        parallax=value('Parallax')
+        if parallax is not None:mat['snowdrop_eye_source_parallax']=parallax
+        displaced_height=None;coat_color=None
+        if eye_parallax_scale>0 and parallax is not None and parallax>0 and correct_tangents and height is not None and src is not None and src.type=='NORMAL_MAP' and images.get('native_normal') is not None and images.get('packed_material') is not None:
+            from .blender_eye_parallax import eye_parallax
+            from .blender_native_material import native_nodes
+            from collections import Counter
+            modes=Counter((r['texture'],r['coordinates']) for r in eye['samplers'])
+            if modes[('Normal','parallax')]==modes[('Normal','UV0')]==modes[('Material','parallax')]==1 and height.inputs['Vector'].is_linked:
+                uv=height.inputs['Vector'].links[0].from_socket
+                combined=eye_parallax_scale*parallax
+                displaced_uv,displaced_height=eye_parallax(tree,uv,height.image,combined)
+                # Clearcoat samples the undisplaced normal; iris and material
+                # use the displaced coordinates. Base color remains on UV0.
+                coat_tex=nodes.new('ShaderNodeTexImage');coat_tex.label='eye_coat_normal';coat_tex.image=images['native_normal'].image
+                links.new(uv,coat_tex.inputs['Vector'])
+                native_nodes(mat,shader,coat_tex,'native_normal',roles,correct_tangents=True)
+                coat_node=shader.inputs['Normal'].links[0].from_node
+                coat_color=coat_node.inputs['Color'].links[0].from_socket
+                # The temporary coat Normal Map is not needed; its color
+                # decoder remains connected to the separate coat normal.
+                nodes.remove(coat_node);links.new(src.outputs['Normal'],normal)
+                for role in ('native_normal','packed_material'):
+                    links.new(displaced_uv,images[role].inputs['Vector'])
+                mat['snowdrop_eye_parallax_preview_scale']=combined
+                notes.append('fixed 12-step POM, explicit environment scale; no engine distance/noise/depth/shadows')
         if height is not None and src is not None and src.type=='NORMAL_MAP' and src.inputs['Color'].is_linked and iris is not None and coat is not None and min(iris,coat)>=0:
-            mask=mathnode('LESS_THAN',rgb(height)['Red'],1.,'Iris mask: undisplaced Height.R < 1')
+            mask=mathnode('LESS_THAN',displaced_height if displaced_height is not None else rgb(height)['Red'],1.,'Iris mask: Height.R < 1')
             def strength(v):return mathnode('ADD',1.,mathnode('MULTIPLY',mask,v-1.))
             links.new(strength(iris),src.inputs['Strength'])
             clear=nodes.new('ShaderNodeNormalMap');clear.uv_map=src.uv_map;clear.label='Clearcoat normal preview'
-            links.new(src.inputs['Color'].links[0].from_socket,clear.inputs['Color'])
+            links.new(coat_color if coat_color is not None else src.inputs['Color'].links[0].from_socket,clear.inputs['Color'])
             links.new(strength(coat),clear.inputs['Strength'])
             links.new(clear.outputs['Normal'],shader.inputs['Coat Normal'])
             shader.inputs['Coat Weight'].default_value=1.
-            notes.append('eye iris/coat normal strengths; undisplaced height mask and unit coat weight approximation')
+            notes.append('eye iris/coat normal strengths; unit coat weight approximation')
         else:warn('eye mask or normal parameters unavailable')
-        parallax=value('Parallax')
-        if parallax is not None:mat['snowdrop_eye_source_parallax']=parallax
-        warn('eye parallax displacement not reconstructed; UV0 preview')
+        if displaced_height is None:warn('eye parallax disabled or unavailable; UV0 preview (set explicit preview scale to enable)')
     if notes:mat['snowdrop_surface_preview']='; '.join(notes)

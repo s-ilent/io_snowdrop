@@ -14,7 +14,7 @@ for name,files in {
  if case not in (name,'all'):continue
  bpy.ops.wm.read_factory_settings(use_empty=True)
  folder,mm=files;paths=[base/folder/'rig'/f for f in mm]
- col,rig,warnings=import_models(bpy.context,paths,rig_mode='affine',compatible_skeletons=True)
+ col,rig,warnings=import_models(bpy.context,paths,rig_mode='affine',compatible_skeletons=True,eye_parallax_scale=0.003333333333 if 'pom' in sys.argv else 0.)
  summary=json.loads(col['source_material_summary'])
  print('MATERIALS',name,json.dumps(summary),flush=True)
  print('WARNINGS',name,json.dumps(warnings),flush=True)
@@ -50,4 +50,10 @@ for name,files in {
    if rec.get('eye_surface'):
     assert shader.inputs['Coat Normal'].is_linked and shader.inputs['Normal'].is_linked
     assert mat.get('snowdrop_eye_source_parallax')==parameter(rec,'Parallax')
+    if 'pom' in sys.argv:
+     assert abs(mat['snowdrop_eye_parallax_preview_scale']-.01)<1e-7
+     textures={n.label:n for n in mat.node_tree.nodes if n.type=='TEX_IMAGE' and n.label!='POM Height.R'}
+     assert textures['native_normal'].inputs['Vector'].links[0].from_socket==textures['packed_material'].inputs['Vector'].links[0].from_socket
+     assert textures['base_color'].inputs['Vector'].links[0].from_socket==textures['eye_coat_normal'].inputs['Vector'].links[0].from_socket
+     assert textures['native_normal'].inputs['Vector'].links[0].from_socket!=textures['base_color'].inputs['Vector'].links[0].from_socket
  print('PASS',name,flush=True)

@@ -410,6 +410,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
     textures: StringProperty(name='Texture directory override',subtype='DIR_PATH')
     native_graph: StringProperty(name='Native visuals/gear graph override',subtype='FILE_PATH')
     auto_materials: BoolProperty(name='Discover native materials',default=True)
+    eye_parallax_scale: FloatProperty(name='Eye parallax preview scale',description='Explicit environment UV multiplier; zero disables. Original engine scale unknown',default=0.,min=0.,max=1.,precision=5)
     pack_textures: BoolProperty(name='Pack textures',default=False)
     reconstruct_topology: BoolProperty(name='Reconstruct connected topology',description='Join compatible split boundary vertices for editing; disable to retain source render vertex indices. Does not disable normal-map correction',default=True)
     rig_mode: EnumProperty(name='Rig mode',items=[('auto','Automatic (prefer neutral bind)','Use neutral bind if possible; otherwise use source pose. Animation support depends on the resulting rig'),('bind','Neutral bind (no imported Actions)','Require consistent neutral bind-space rig'),('affine','Source pose (animation-ready)','Source controls and per-bind deform chains; supports imported skeletal Actions'),('affine_compensated','Source pose (compensated scale)','Experimental: do not inherit parent scale on source controls; preserve scaled joint positions and full scale on deform helpers')],default='affine')
@@ -456,7 +457,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
         if self.action=='import':
             layout.label(text='Only checked MMB files are imported. Keep unrelated variants separate.')
             layout.prop(self,'rig_mode');layout.prop(self,'reconstruct_topology')
-            layout.prop(self,'textures');layout.prop(self,'auto_materials');layout.prop(self,'native_graph');layout.prop(self,'pack_textures')
+            layout.prop(self,'textures');layout.prop(self,'auto_materials');layout.prop(self,'eye_parallax_scale');layout.prop(self,'native_graph');layout.prop(self,'pack_textures')
         missing=[r for r in _plan['rows'] if r['path'] in _plan['preferred_models'] and r['status']!='ready']
         if missing:layout.label(text=f'{len(missing)} suggested models unavailable; no partial family preselected.',icon='ERROR')
         for diagnostic in _plan['diagnostics'][:3]:
@@ -522,7 +523,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                     rig_mode=self.rig_mode,compatible_skeletons=True,resource_root=str(root),
                     native_graph=bpy.path.abspath(self.native_graph) if self.native_graph else '',
                     pack_textures=self.pack_textures,use_legacy_preview=True,
-                    reconstruct_topology=self.reconstruct_topology,auto_materials=self.auto_materials,material_graphs=graphs)
+                    reconstruct_topology=self.reconstruct_topology,auto_materials=self.auto_materials,material_graphs=graphs,eye_parallax_scale=self.eye_parallax_scale)
                 for obj in context.selected_objects:obj.select_set(False)
                 if rig is not None:
                     rig.select_set(True);context.view_layer.objects.active=rig

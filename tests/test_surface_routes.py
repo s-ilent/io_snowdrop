@@ -52,3 +52,42 @@ class SurfaceTests(unittest.TestCase):
         self.assertEqual(result[1],node)
         self.assertEqual(result[7].get('reference'),'float:1')
         self.assertEqual(result[0].get('type'),'other')
+
+    def test_fresnel_requires_camera_and_tangent_normal(self):
+        from io_snowdrop.bv2 import Record
+        group=g({1:t(type='internal:CompoundInputs'),2:t(type='internal:CompoundOutputs'),
+                 3:t(label='Vector/Dot'),4:t(label='Arithmetic/Saturate'),
+                 5:t(label='Arithmetic/One Minus')},
+                [(1,102,3,1),(1,101,3,2),(3,0,4,1),(4,0,5,1),(5,0,2,16283)])
+        camera=g({1:t(type='internal:CompoundOutputs'),2:t(type='hlsl:Constants_LODCameraPosition'),
+                  3:t(type='hlsl:Generator_WSPos'),4:t(label='Arithmetic/Subtract'),
+                  5:t(label='Vector/Normalize')},
+                 [(2,0,4,1),(3,0,4,2),(4,0,5,1),(5,0,1,16283)])
+        ns={1:t(type='native:ShaderInputs'),2:t(type='hlsl:ObjectResult2'),
+            3:t(label='Arithmetic/Multiply'),4:t(label='Arithmetic/Saturate'),5:t(label='Arithmetic/Lerp'),
+            6:t(label='Arithmetic/Smoothstep'),7:t(label='Arithmetic/One Minus'),
+            8:t(reference='float:1'),9:t(graph=group),10:t(graph=camera),
+            11:t(name='shader/functions/tangent normal to world'),
+            12:c(Record(64,(0,0,1)),'float3')}
+        edges=[(3,0,2,1),(4,0,3,1),(1,104,3,2),(5,0,4,1),(1,123,5,1),
+               (1,119,5,2),(6,0,5,3),(7,0,6,1),(8,0,6,2),(9,16283,6,3),
+               (1,116,7,1),(10,16283,9,101),(11,16283,9,102),(12,0,11,101)]
+        labels={104:'Alpha',123:'Fresnel_InOpacity',119:'Fresnel_OutOpacity',116:'Fresnel_Amount'}
+        self.assertEqual(surface_routes(g(ns,edges),labels)['opacity']['mode'],'fresnel')
+        ns[12]=c(Record(64,(1,0,0)),'float3')
+        self.assertNotIn('opacity',surface_routes(g(ns,edges),labels))
+
+    def test_thin_transmission_is_not_diffuse_alpha(self):
+        ns={1:t(type='native:ShaderInputs'),2:t(type='hlsl:ObjectResult2'),
+            3:t(name='shd_metadata average result'),4:t(label='Arithmetic/Saturate'),
+            5:t(label='Arithmetic/Add'),6:t(label='Arithmetic/One Minus'),
+            7:t(label='Arithmetic/Smoothstep'),8:t(name='shd_texture sampler'),
+            9:t(label='Vector/Dot'),10:t(type='hlsl:Function#snowdrop/coreshaders/nodes/shader/constants/to sun direction.h'),
+            11:c(TaggedFloat(0xb7333335),'float'),12:c(TaggedFloat(0x37333335),'float')}
+        edges=[(3,16275,2,1012),(4,0,3,110),(5,0,4,1),(6,0,5,1),(7,0,5,2),
+               (1,108,8,101),(8,16279,6,1),(11,0,7,1),(12,0,7,2),(9,0,7,3),(10,0,9,2)]
+        routes=surface_routes(g(ns,edges),{108:'Material'})
+        self.assertNotIn('opacity',routes)
+        self.assertEqual(routes['transmission_opacity']['mode'],'sun_dependent')
+        self.assertAlmostEqual(routes['transmission_opacity']['smoothstep'][0],-.1)
+        self.assertNotIn('transmission_opacity',surface_routes(g(ns,edges),{108:'Color'}))

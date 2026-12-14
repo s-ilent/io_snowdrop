@@ -1,6 +1,6 @@
 """Trace bounded native surface routes, without executing arbitrary graphs."""
 import math
-from .bv2 import Table, TaggedFloat, compact_float_candidate
+from .bv2 import Table, Record, TaggedFloat, compact_float_candidate
 from .graph_bindings import graph_nodes, connections
 from .mmb24 import require
 
@@ -124,6 +124,58 @@ def surface_routes(root,labels):
         tex=texture(source(sat,1) if sat is not None else b)
         if tex in (('Color','A'),('Hair Maps UV1','A')):return {'texture':tex[0],'channel':'A'}
         return None
+    def group_chain(s,ops,leaf):
+        """Verify one exact small group output through labelled unary nodes."""
+        s=unwrap(s)
+        if not s or s[1]!=16283:return False
+        sub=ns[s[0]].get('graph')
+        if not isinstance(sub,Table):return False
+        local=graph_nodes(sub);links=connections(sub)
+        outputs=[i for i,n in local.items() if n.get('type')=='internal:CompoundOutputs']
+        if len(outputs)!=1:return False
+        def src(i,p):
+            rows=[(a,b) for a,b,c,d in links if (c,d)==(i,p)]
+            return rows[0] if len(rows)==1 else None
+        at=src(outputs[0],16283)
+        for label in ops:
+            if not at or at[1]!=0 or local[at[0]].get('label')!=label:return False
+            at=src(at[0],1)
+        return leaf(local,src,at)
+
+    def fresnel_route(s):
+        mul=op(s,'Arithmetic/Multiply')
+        if mul is None:return None
+        x,y=source(mul,1),source(mul,2)
+        if name(x)=='Alpha':x,y=y,x
+        if name(y)!='Alpha':return None
+        sat=op(x,'Arithmetic/Saturate')
+        lerp=op(source(sat,1),'Arithmetic/Lerp') if sat is not None else None
+        if lerp is None or name(source(lerp,1))!='Fresnel_InOpacity' or name(source(lerp,2))!='Fresnel_OutOpacity':return None
+        smooth=op(source(lerp,3),'Arithmetic/Smoothstep')
+        if smooth is None:return None
+        edge=op(source(smooth,1),'Arithmetic/One Minus');one=unwrap(source(smooth,2))
+        if edge is None or name(source(edge,1))!='Fresnel_Amount' or not one or ns[one[0]].get('reference')!='float:1':return None
+        angle=unwrap(source(smooth,3))
+        def dot(local,src,at):
+            if not at or at[1]!=0 or local[at[0]].get('label')!='Vector/Dot':return False
+            for pin,expected in ((1,102),(2,101)):
+                val=src(at[0],pin)
+                if not val or val[1]!=expected or local[val[0]].get('type')!='internal:CompoundInputs':return False
+            return True
+        if not group_chain(angle,('Arithmetic/One Minus','Arithmetic/Saturate'),dot):return None
+        view=source(angle[0],101);normal=unwrap(source(angle[0],102))
+        def camera(local,src,at):
+            if not at or at[1]!=0 or local[at[0]].get('label')!='Arithmetic/Subtract':return False
+            a,b=src(at[0],1),src(at[0],2)
+            return bool(a and b and a[1]==b[1]==0 and local[a[0]].get('type')=='hlsl:Constants_LODCameraPosition' and local[b[0]].get('type')=='hlsl:Generator_WSPos')
+        if not group_chain(view,('Vector/Normalize',),camera):return None
+        if not normal or normal[1]!=16283 or ns[normal[0]].get('name')!='shader/functions/tangent normal to world':return None
+        const=unwrap(source(normal[0],101))
+        if not const or const[1]!=0:return None
+        node=ns[const[0]];val=node.get('value')
+        if node.get('type')!='native:Constant' or node.get('valueType')!='float3' or not isinstance(val,Record) or (val.tag,val.words)!=(64,(0,0,1)):return None
+        return {'mode':'fresnel','texture':None,'amount':'Fresnel_Amount','inner':'Fresnel_InOpacity','outer':'Fresnel_OutOpacity'}
+
     result={}
     a=unwrap(source(out,1))
     if a:
@@ -138,6 +190,8 @@ def surface_routes(root,labels):
                 if name(source(a[0],101))=='Alpha' and texture(source(a[0],103))==('Hair Maps UV1','A'):
                     result['opacity']={'texture':'Hair Maps UV1','channel':'A','mode':'overlap_dither'}
         else:
+            fresnel=fresnel_route(a)
+            if fresnel is not None:result['opacity']=fresnel
             r=alpha_product(a)
             if r is not None:result['opacity']=dict(r,mode='continuous')
             else:
@@ -154,4 +208,16 @@ def surface_routes(root,labels):
             threshold=scalar(source(step,2))
             if threshold is not None and 0<=threshold<=1:
                 result['sss']={'distance':'SSS_PathDistance','units':'mm','thickness':'A','metalness':'R','threshold':threshold}
+    trans=unwrap(source(out,1012))
+    if trans and trans[1]==16275 and ns[trans[0]].get('name')=='shd_metadata average result':
+        sat=op(source(trans[0],110),'Arithmetic/Saturate')
+        add=op(source(sat,1),'Arithmetic/Add') if sat is not None else None
+        if add is not None:
+            inv=op(source(add,1),'Arithmetic/One Minus');smooth=op(source(add,2),'Arithmetic/Smoothstep')
+            if inv is not None and smooth is not None and texture(source(inv,1))==('Material','A'):
+                dot=op(source(smooth,3),'Vector/Dot')
+                sun=unwrap(source(dot,2)) if dot is not None else None
+                lower,upper=scalar(source(smooth,1)),scalar(source(smooth,2))
+                if sun and ns[sun[0]].get('type')=='hlsl:Function#snowdrop/coreshaders/nodes/shader/constants/to sun direction.h' and lower is not None and upper is not None and lower<upper:
+                    result['transmission_opacity']={'texture':'Material','channel':'A','mode':'sun_dependent','smoothstep':[lower,upper]}
     return result
