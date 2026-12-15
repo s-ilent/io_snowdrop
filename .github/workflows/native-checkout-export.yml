@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 4b5bd78086ecffc9c53a1755c44b2b3d9b07912f
+          ref: 737822a177ab648569ece85fe8b4b0f41ad7c454
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -20,8 +20,11 @@ jobs:
       - run: python -m compileall -q io_snowdrop tests
       - run: python -m unittest discover -s tests -p 'test_*.py' -v
       - run: python build_browser_addon.py --output io_snowdrop-0.50.21.zip
+      - run: git archive --format=zip --prefix=io_snowdrop/ --output=io_snowdrop-source.zip HEAD
       - uses: actions/upload-artifact@v4
         with:
           name: io_snowdrop-0.50.21-candidate
-          path: io_snowdrop-0.50.21.zip
+          path: |
+            io_snowdrop-0.50.21.zip
+            io_snowdrop-source.zip
           retention-days: 7
