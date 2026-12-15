@@ -540,6 +540,9 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                 layout.label(text=f"{len(choice['dependencies'])} referenced resources · {len(choice['missing_dependencies'])} unavailable dependencies")
                 if choice['optional_models']:layout.label(text='Runtime-controlled props left unchecked; enable individually if wanted.',icon='INFO')
                 if choice['review_required']:layout.label(text='May contain mutually exclusive models; review checked models before importing.',icon='INFO')
+                from .section_visibility import visibility_candidate
+                candidates=sum(visibility_candidate(t) for t in choice['targets'])
+                if candidates:layout.label(text=f'{candidates} mesh targets with visibility fields or candidate input links; runtime state unresolved.')
                 if choice['missing_models']:layout.label(text='Incomplete assembly: required models unavailable.',icon='ERROR')
         layout.template_list('SNOWDROP_UL_plan','plan',s,'planned',s,'plan_index',rows=13)
         if 0<=s.plan_index<len(s.planned):
@@ -630,11 +633,14 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                 from .character_assembly import material_graph_scope
                 graph_keys=material_graph_scope(_plan,chosen,s.applied_assembly)
                 graphs=[safe_output(root,successes[p]['output']) for p in graph_keys]
+                from .section_visibility import build_section_index
+                # Do not attribute archive selectors to an explicit graph override.
+                evidence=build_section_index(_plan,graph_keys,dict(zip(models,paths))) if not self.native_graph else None
                 col,rig,warnings=import_models(context,paths,textures=textures,
                     rig_mode=self.rig_mode,morphs=self.morphs,compatible_skeletons=True,resource_root=str(root),
                     native_graph=bpy.path.abspath(self.native_graph) if self.native_graph else '',
                     pack_textures=self.pack_textures,use_legacy_preview=True,
-                    reconstruct_topology=self.reconstruct_topology,auto_materials=self.auto_materials,material_graphs=graphs,eye_parallax_scale=self.eye_parallax_scale,hierarchy_animation=bpy.path.abspath(self.hierarchy_animation) if self.hierarchy_animation else '',raw_correctives=self.raw_correctives)
+                    reconstruct_topology=self.reconstruct_topology,auto_materials=self.auto_materials,material_graphs=graphs,eye_parallax_scale=self.eye_parallax_scale,hierarchy_animation=bpy.path.abspath(self.hierarchy_animation) if self.hierarchy_animation else '',raw_correctives=self.raw_correctives,assembly_evidence=evidence)
                 selected_graphs=[p for p in chosen if suffix(p) in ('.mcompoundnode','.mgraphobject')]
                 col['snowdrop_assembly_review']=json.dumps({'schema':'snowdrop.assembly_review/1','models':models,'graphs':selected_graphs,'material_graphs':graph_keys,'applied_choice':s.applied_assembly,'matching_choices':[{'label':c['label'],'graphs':c['graphs'],'visibility':c['visibility']} for c in _plan.get('assembly_candidates',[]) if set(c['core_models']).issubset(models) and set(models).issubset(c['models']) and set(c['graphs']).issubset(selected_graphs)]},allow_nan=False)
                 for obj in context.selected_objects:obj.select_set(False)

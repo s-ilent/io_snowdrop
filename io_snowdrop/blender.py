@@ -116,7 +116,7 @@ def store_source_tangent_correction(mesh, tangents, warnings):
     return True
 
 
-def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True, resource_root='', compatible_skeletons=False, *, reconstruct_topology=True, auto_materials=True, material_graphs=None, eye_parallax_scale=0., hierarchy_animation='', raw_correctives=True):
+def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=False, deduplicate=True, show_alternates=False, pack_textures=False, lod_mode='logical', rig_mode='bind', native_graph='', native_facial=False, preview_profile='', use_legacy_preview=True, resource_root='', compatible_skeletons=False, *, reconstruct_topology=True, auto_materials=True, material_graphs=None, eye_parallax_scale=0., hierarchy_animation='', raw_correctives=True, assembly_evidence=None):
     require(math.isfinite(eye_parallax_scale) and 0<=eye_parallax_scale<=1,'invalid eye preview environment scale')
     decoded=[]; lod_selection=[]; model_sources=[]
     for p in paths:
@@ -209,6 +209,10 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         mapping,auto_sources,auto_provenance=resolve_materials(decoded,root=resource_root or local_root,
             graph_paths=material_graphs,mapping=mapping,diagnostics=source_diagnostics)
     sections=assemble(decoded,mapping,deduplicate,profile)
+    if assembly_evidence is not None:
+        from .section_visibility import section_record, summarize_sections
+        evidence_records=[section_record(assembly_evidence,s.sources,s.mesh.name) for s in sections]
+        evidence_by_section={id(s):r for s,r in zip(sections,evidence_records)}
     lookup=TextureLookup(root,strict_resource_paths=not textures and (root/'steambot').is_dir()); image_cache={}
     alternates=alternate_labels(sections,profile)
     categories=bone_categories(bones,profile)
@@ -285,6 +289,8 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
                         'Blender changed source face-corner order')
                 if topology.diagnostic:warnings.append(f'{m.name}: {topology.diagnostic}')
                 obj=bpy.data.objects.new(m.name,mesh);objects.append(obj);col.objects.link(obj);obj.parent=rig;obj['source_path']=str(path);obj['source_paths']=json.dumps([str(p) for p in section.sources]);obj['source_mesh']=m.name;obj['source_lod']=m.metadata['lod'];obj['source_mesh_flag']=m.metadata.get('mesh_flag',0)
+                if assembly_evidence is not None:
+                    obj['snowdrop_section_evidence']=json.dumps(evidence_by_section[id(section)],allow_nan=False,ensure_ascii=False)
                 obj['source_vertex_count']=len(m.positions)
                 obj['snowdrop_reconstruct_topology']=bool(reconstruct_topology)
                 obj['snowdrop_joined_boundary_edges']=topology.joined_edges
@@ -377,6 +383,8 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
             txt=bpy.data.texts.new(col.name+' | Automatic material sources.json');texts.append(txt)
             txt.write(json_text({'schema':'snowdrop.material.discovery/1','graphs':auto_sources,'targets':auto_provenance}))
             txt.use_fake_user=True;col['snowdrop_auto_material_source_text']=txt.name
+        if assembly_evidence is not None:
+            col['snowdrop_section_evidence_summary']=json.dumps(summarize_sections(assembly_evidence,evidence_records),allow_nan=False,ensure_ascii=False)
         col['source_material_summary']=json.dumps(material_summary,allow_nan=False)
         if dependency_source is not None:
             from .blender_dependencies import persist
@@ -477,9 +485,10 @@ def menu(self,context):
     self.layout.operator(IMPORT_SCENE_OT_snowdrop_database_record.bl_idname,text='Snowdrop Database Record (.sqlite3)')
 
 def register():
-    from . import blender_browser, blender_action_library
+    from . import blender_browser, blender_action_library, blender_section_visibility
     blender_browser.register()
     blender_action_library.register()
+    blender_section_visibility.register()
     bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop)
     bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop_action)
     bpy.utils.register_class(IMPORT_SCENE_OT_snowdrop_animation_source)
@@ -491,8 +500,9 @@ def register():
     bpy.types.TOPBAR_MT_file_import.append(menu)
 
 def unregister():
-    from . import blender_browser, blender_action_library
+    from . import blender_browser, blender_action_library, blender_section_visibility
     bpy.types.TOPBAR_MT_file_import.remove(menu)
+    blender_section_visibility.unregister()
     blender_action_library.unregister()
     blender_browser.unregister()
     bpy.utils.unregister_class(IMPORT_SCENE_OT_snowdrop_database_record)
