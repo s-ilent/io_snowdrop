@@ -125,8 +125,12 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
     except FormatError:
         if not compatible_skeletons:raise
         from .skeleton_merge import merge_compatible
-        bones,decoded,auxiliary,merge_report=merge_compatible(decoded,allow_unused_pose_differences=True)
+        bones,decoded,auxiliary,merge_report=merge_compatible(decoded,allow_unused_pose_differences=True,allow_union=True)
         rig_diagnostics.append('Compatible skeleton remap: '+merge_report['anchor'])
+        if merge_report['mode']=='union':
+            rig_diagnostics.append(f"Skeleton union: {merge_report['canonical_bone_count']} controls; {len(merge_report['added_bones'])} additional branches/bones")
+            require(rig_mode!='bind','Skeleton union requires Source pose or Automatic rig mode')
+            if rig_mode=='auto':rig_mode='affine'
         if merge_report['unused_pose_resolutions']:
             rig_diagnostics.append(f"Resolved {len(merge_report['unused_pose_resolutions'])} unused local pose conflicts from geometry-dependent owners")
             require(rig_mode!='bind','Pose variants require a source-pose rig; select Source pose or Automatic')
@@ -414,7 +418,7 @@ class IMPORT_SCENE_OT_snowdrop(bpy.types.Operator,ImportHelper):
     lod_mode:EnumProperty(name='LOD selection',items=[('logical','Logical','Use each mesh packed logical LOD map'),('physical','Physical','Select a physical record, clamping shorter sections')],default='logical')
     lod:IntProperty(name='LOD',default=0,min=0,max=7)
     rig_mode:EnumProperty(name='Rig mode',items=[('auto','Automatic (prefer neutral bind)','Use neutral bind if possible; otherwise use source pose. Animation support depends on the resulting rig'),('bind','Neutral bind (no imported Actions)','Require consistent neutral bind-space rig'),('affine','Source pose (animation-ready)','Source controls and per-bind deform chains; supports imported skeletal Actions'),('affine_compensated','Source pose (compensated scale)','Experimental: do not inherit parent scale on source controls; preserve scaled joint positions and full scale on deform helpers')],default='affine')
-    compatible_skeletons:BoolProperty(name='Merge compatible skeletons',description='Match bones by name and parent; resolve local pose differences only when geometry-dependent owners agree. Reject conflicting active transforms',default=True)
+    compatible_skeletons:BoolProperty(name='Merge compatible skeletons',description='Combine compatible shared and additional bone branches; preserve per-mesh binds and reject conflicting active transforms or unrelated rigs',default=True)
     morphs:BoolProperty(name='Import morph targets (experimental)',description='Create editable shape keys, initially at zero weight',default=False)
     raw_correctives:BoolProperty(name='Include raw CORR_ shapes',description='Raw corrective deltas can distort when manually activated without their driver; source data is always retained',default=False)
     hierarchy_animation:StringProperty(name='Animation hierarchy override (ANIM)',description='Optional full-skeleton clip with alternate parent hierarchy (e.g. Rayman co-op hub); creates a separate compatible rig',subtype='FILE_PATH')

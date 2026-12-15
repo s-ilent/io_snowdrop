@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.50.19
+# Snowdrop Blender Tools — v0.50.20
 
 Experimental source-driven Blender importer and standalone SDF resource browser, developed against Rayman Legends Retold (also called Rayman Legend Untold in earlier research). No game assets are distributed.
 
@@ -6,7 +6,7 @@ Experimental source-driven Blender importer and standalone SDF resource browser,
 
 Requires Blender 4.5 or newer. Download the repository, zip the **io_snowdrop/** directory (including its profiles subdirectory) at the archive root, then install that ZIP using Blender's Install from Disk and enable Snowdrop Blender Tools. Restart Blender after updating.
 
-The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.19.
+The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.20.
 
 ## Import a character
 
@@ -83,3 +83,7 @@ See [hub animation compatibility and morph defaults](research/rayman_hub_hierarc
 ### Rig precision and corrective morphs (0.50.19)
 
 Source-pose imports automatically retry with precision-safe rigid rest frames if the native pose gate fails. Raw CORR_ targets are separately opt-in when importing morphs. See [Betilla and Rayman investigation](research/betilla_rayman_hotfix_v05019.md).
+
+### Skeleton union (0.50.20)
+
+Select related body and accessory MMBs together with Merge compatible skeletons enabled and Source pose or Automatic rig mode. Missing compatible bone branches are included in the shared rig. Automatic assembly discovery is a separate milestone. See [skeleton union](research/skeleton_union_v05020.md).
