@@ -6,7 +6,7 @@ Experimental source-driven Blender importer and standalone SDF resource browser,
 
 Requires Blender 4.5 or newer. Download the repository, zip the **io_snowdrop/** directory (including its profiles subdirectory) at the archive root, then install that ZIP using Blender's Install from Disk and enable Snowdrop Blender Tools. Restart Blender after updating.
 
-The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.22.
+The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.23.
 
 ## Import a character
 
@@ -95,3 +95,7 @@ Model groups and localized costume definitions now expose explicit source-graph 
 ### Readable materials and animation discovery (0.50.22)
 
 Newly imported materials are automatically laid out in labeled frames. Packed AG normal/strand decoding and optional eye parallax are editable shader groups. Enter groups with Tab in the Shader Editor; image textures and the Principled shader remain at the material level. Reimport older materials to use the new layout. In the SDF animation browser, select a Source pose armature, search for clips and choose Analyze matching clips. The Compatible and Needs attention filters distinguish direct, reference-projected, alternate-hierarchy, unsupported and missing candidates. Analyzed results are tied to the exact query and source rig. Analysis is bounded and does not bake every sample. Optional Fit scene range to Action adjusts the timeline when activating an imported Action. See [validation](research/material_layout_animation_catalog_v05022.md).
+
+### Rig-bound Action library (0.50.23)
+
+Select a source-pose armature and open Snowdrop Action Library from File > Import or Previously imported Actions in the animation browser. It lists Actions baked for the exact same rig, including equivalent reimports. Earlier Actions must be reimported to register their bake identity. See [native validation](research/action_library_candidate.md).
