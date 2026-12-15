@@ -279,7 +279,7 @@ class Catalog:
              assembly=False, extra_models=(),
              progress=lambda *a:None, cancel=lambda:False):
         self.parts.clear()
-        rows={};queue=deque();seen=set();diagnostics=[];used=0;assembly_graphs={}
+        rows={};queue=deque();seen=set();diagnostics=[];used=0;assembly_graphs={};reference_edges={}
         def add(key,reason,depth=0):
             if not animations and suffix(key) in ANIM_EXTS and reason!='selected':return
             e,match=self.resolve(key);path=e.path if e else key
@@ -328,16 +328,21 @@ class Catalog:
                 diagnostics.append(e.path+': '+str(exc));continue
             # Explicit mesh targets are stronger than dictionary candidates.
             # Ensure they remain in the plan even if dictionary extraction changes.
+            edges=reference_edges.setdefault(e.path,[])
             for target in assembly_graphs.get(e.path,()):
+                edges.append(target['model'])
                 add(target['model'],'explicit mesh target in '+e.path,depth+1)
             for ref in refs:
                 check_cancel(cancel)
+                edges.append(ref)
                 add(ref,'reference candidate in '+e.path,depth+1)
                 if suffix(ref)=='.mshader':
-                    add(str(PurePosixPath(ref).with_suffix('.mshadergraph')),'shadergraph sidecar of '+ref,depth+1)
+                    sidecar=str(PurePosixPath(ref).with_suffix('.mshadergraph'))
+                    edges.append(sidecar)
+                    add(sidecar,'shadergraph sidecar of '+ref,depth+1)
         return {'selected':list(selected),'rows':list(rows.values()),'diagnostics':diagnostics,
                 'texture_mode':mode,'allow_bc1':bc1,'include_related':related,'include_animations':animations,
-                'assembly_graphs':assembly_graphs}
+                'assembly_graphs':assembly_graphs,'reference_edges':reference_edges}
 
     def extract(self, plan, chosen, output, *, database=False, progress=lambda *a:None, cancel=lambda:False):
         if not database:

@@ -81,14 +81,17 @@ def candidates_for(plan, *, group=(), gears=()):
         # evaluated. More than one model outside a conventional body/hair/
         # clothes family must be reviewed explicitly.
         conditional=not conventional_family(models) or any(t['visibility_fields'] for t in records)
+        dependencies=dependency_paths(plan,graphs,models)
+        missing_dependencies=[p for p in dependencies if p not in models and rows.get(p,{}).get('status')!='ready']
         choices.append({'id':len(choices),'label':label,'kind':kind,
+                        'dependencies':dependencies,'missing_dependencies':missing_dependencies,
                         'graphs':graphs,'models':models,'targets':records,
                         'missing_models':missing,'review_required':conditional,
                         'visibility':'not evaluated'})
     if gear_paths:
         # The costume file, not graph filename similarity, establishes which
         # gear graphs belong to this outfit. No arbitrary dependency graph.
-        if all(p in evidence for p in gear_paths):
+        if all(evidence.get(p) for p in gear_paths):
             records=[dict(t,source_graph=p) for p in gear_paths for t in evidence[p]]
             make(gear_paths,records,'Selected costume gear collection','costume')
         return choices
@@ -104,26 +107,68 @@ def candidates_for(plan, *, group=(), gears=()):
 
 
 def default_choice(choices, preferred=(), *, costume=False, group=()):
-    """Select only an unambiguous candidate; never pick the first alternative."""
+    """Resolve identity ambiguity before checking archive availability."""
     preferred=set(preferred);group=set(group)
-    eligible=[c for c in choices if not c['review_required'] and not c['missing_models']
-              and (costume or set(c['models']).issubset(group))]
+    eligible=[c for c in choices if costume or set(c['models']).issubset(group)]
     if not costume and preferred:
         eligible=[c for c in eligible if set(c['models'])==preferred]
-    # Multiple graphs for identical models can still disagree on materials.
-    # Do not select a source graph simply because the meshes coincide.
-    return eligible[0] if len(eligible)==1 else None
+    # A missing or conditional alternative cannot make another graph unique.
+    if len(eligible)!=1:return None
+    choice=eligible[0]
+    return choice if not choice['review_required'] and not choice['missing_models'] else None
+
+
+def dependency_paths(plan,graphs,models):
+    """Bounded closure of graph reference candidates, not a runtime evaluation.
+
+    Keep exact selected models and their selected source graphs. Other model
+    references must never pull in alternate rigs. Include the explicitly
+    selected non-graph metadata (e.g. the costume definition).
+    """
+    canonical=canonical_paths(plan)
+    models=set(models)
+    rows={r['path'] for r in plan['rows']}
+    roots=set(graphs)|models
+    for key in plan.get('selected',()):
+        p=canonical.get(key,key)
+        if PurePosixPath(p).suffix.lower() not in ({'.mmb','.bvm'}|GRAPH_EXTS):
+            roots.add(p)
+    seen=set();pending=list(roots)
+    edges=plan.get('reference_edges',{})
+    while pending:
+        p=pending.pop()
+        if p in seen:continue
+        seen.add(p)
+        for key in edges.get(p,()):
+            q=canonical.get(key,key)
+            if PurePosixPath(q).suffix.lower() in ('.mmb','.bvm') and q not in models:
+                continue
+            # The original traversal already bounded the plan. Report
+            # unresolved references without walking resources outside it.
+            if q not in seen:
+                if q in rows:pending.append(q)
+                else:seen.add(q)
+    return sorted(seen)
 
 
 def checked_for_choice(plan,choice):
-    """Apply an explicit reviewed assembly, retaining ready non-model resources.
-
-    Graph scope is deliberately limited to the selected source definitions.
-    The caller may explicitly check other graph files afterward.
-    """
+    """Apply the selected assembly and only its available dependency closure."""
     if choice['missing_models']:
         raise ValueError('Assembly incomplete; missing models: '+', '.join(choice['missing_models']))
-    models=set(choice['models']);graphs=set(choice['graphs'])
-    return [r['path'] for r in plan['rows'] if r['status']=='ready' and
-            (r['path'] in models or r['path'] in graphs or
-             PurePosixPath(r['path']).suffix.lower() not in ({'.mmb','.bvm'}|GRAPH_EXTS))]
+    selected=set(choice['dependencies'])
+    return [r['path'] for r in plan['rows'] if r['status']=='ready' and r['path'] in selected]
+
+
+def material_graph_scope(plan,chosen,applied=-1):
+    """Keep source definitions separate from their dependency graph files.
+
+    Explicit extra graph selections outside the chosen closure remain
+    respected. An unchecked source graph is never used.
+    """
+    chosen=set(chosen)
+    graphs={p for p in chosen if PurePosixPath(p).suffix.lower() in GRAPH_EXTS}
+    choices=plan.get('assembly_candidates',[])
+    if 0<=applied<len(choices):
+        choice=choices[applied]
+        graphs=(graphs&set(choice['graphs']))|(graphs-set(choice['dependencies']))
+    return sorted(graphs)

@@ -186,8 +186,7 @@ class BrowserSession:
         if candidate is not None:
             preferred=candidate['models']
         elif choices:
-            if kind=='costume' or not preferred:
-                preferred=[]
+            preferred=[]
             plan['diagnostics'].append('Multiple or unresolved source assembly choices; review model membership and visibility.')
         elif kind=='costume':
             plan['diagnostics'].append('No complete decoded gear assembly; select models manually.')

@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace as N
 from unittest.mock import patch
-from io_snowdrop.character_assembly import inspect_targets,candidates_for,default_choice,checked_for_choice
+from io_snowdrop.character_assembly import inspect_targets,candidates_for,default_choice,checked_for_choice,material_graph_scope
 from io_snowdrop.browser_session import BrowserSession
 from test_native_bindings import g,t,c
 from io_snowdrop.mmb24 import FormatError
@@ -30,7 +30,7 @@ def plan(graphs,missing=(),extra=()):
     models={t['model'] for ts in graphs.values() for t in ts}
     paths=sorted(set(graphs)|models|{TEX}|set(extra))
     return {'rows':[dict(path=p,requested=[p],status='missing parts' if p in missing else 'ready') for p in paths],
-            'assembly_graphs':graphs,'diagnostics':[]}
+            'assembly_graphs':graphs,'reference_edges':{p:[TEX,*[r['model'] for r in ts]] for p,ts in graphs.items()},'diagnostics':[]}
 
 class AssemblyTests(unittest.TestCase):
     def test_actual_nested_targets_not_dictionary_or_blendshape(self):
@@ -133,3 +133,33 @@ class ReviewTests(unittest.TestCase):
         result=self.session(p).review(row,variant=SHOP)
         self.assertEqual(result['preferred_models'],[SHOP])
         self.assertEqual(result['assembly_candidates'],[])
+
+class DependencyScopeTests(unittest.TestCase):
+    def test_selected_dependency_closure_and_material_scope(self):
+        other_tex='art/shop.dds';nested='art/child.mcompoundnode';shader='art/test.mshadergraph'
+        p=plan({V:targets(BODY,HAIR),S:targets(SHOP,SHOPHAIR)},extra=[other_tex,nested,shader])
+        p['reference_edges'][V]+=[nested,SHOP]
+        p['reference_edges'][nested]=[V,shader]
+        p['reference_edges'][S]=[other_tex,SHOP,SHOPHAIR]
+        p['assembly_candidates']=candidates_for(p,group=[BODY,HAIR,SHOP,SHOPHAIR])
+        choice=default_choice(p['assembly_candidates'],[BODY,HAIR],group=[BODY,HAIR,SHOP,SHOPHAIR])
+        checked=checked_for_choice(p,choice)
+        self.assertEqual(set(checked),{BODY,HAIR,V,TEX,nested,shader})
+        self.assertEqual(material_graph_scope(p,checked,choice['id']),[V])
+        self.assertEqual(material_graph_scope(p,checked+[S],choice['id']),sorted([V,S]))
+
+    def test_unavailable_alternative_does_not_disambiguate(self):
+        p=plan({V:targets(BODY),S:targets(HAT)},missing=[HAT])
+        cs=candidates_for(p,group=[BODY,HAT])
+        self.assertIsNone(default_choice(cs,group=[BODY,HAT]))
+
+    def test_empty_decoded_gear_not_proof_of_complete_costume(self):
+        p=plan({V:targets(BODY),GEAR:[]})
+        self.assertEqual(candidates_for(p,gears=[V,GEAR]),[])
+
+    def test_duplicate_graph_conflict_clears_default_models(self):
+        p=plan({V:targets(BODY,HAIR),W:targets(BODY,HAIR)})
+        row=dict(kind='character',root=ROOT,paths=(BODY,HAIR),path=ROOT)
+        result=ReviewTests().session(p).review(row)
+        self.assertFalse(set(result['default_checked'])&{BODY,HAIR})
+        self.assertEqual(result['default_assembly'],-1)
