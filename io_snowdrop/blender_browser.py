@@ -395,6 +395,7 @@ class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
             error=animation_target_error(rig)
             if error:layout.label(text=error,icon='INFO')
             if s.animation_format=='.anim' and not error:
+                layout.operator('snowdrop.action_library',text='Previously imported Actions',icon='ACTION')
                 row=layout.row();row.operator('snowdrop.scan_animations')
                 if s.scan_status:row.prop(s,'compatibility')
                 layout.label(text=s.scan_status or 'Analyze matching clips to filter by rig and codec compatibility.')

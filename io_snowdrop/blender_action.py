@@ -13,6 +13,7 @@ from .animation_reference import choose_reference, local_reference
 from .anim_container import parse
 from .action_plan import ActionPlan
 from .coordinates import axis_matrix, axis_convention, rig_uses_legacy_axes
+from .action_identity import bake_identity
 
 
 def active_rig(context):
@@ -57,6 +58,16 @@ def rig_controls(rig):
     return controls,bones,rests,raw_axes
 
 
+def rig_bake_identity(rig, control_data=None):
+    """Identity of baked channels, not merely source clip compatibility."""
+    controls,bones,rests,raw_axes=control_data if control_data is not None else rig_controls(rig)
+    return bake_identity(
+        [(b.name,source.name,source.parent,source.matrix,rest.ravel().tolist())
+         for b,source,rest in zip(controls,bones,rests)],
+        axis_convention(raw_axes,rig_uses_legacy_axes(rig)),
+        rig.get('source_scale_inheritance','FULL'))
+
+
 def rig_source_paths(rig):
     return [bpy.path.abspath(str(child['source_path'])) for child in rig.children
             if child.get('source_path')]
@@ -75,6 +86,7 @@ def import_action(context,rig,path, *, start=1.,activate=True,reference_model=No
     path=Path(path);raw=path.read_bytes();clip=parse(raw)
     controls,bones,rests,raw_axes=rig_controls(rig)
     legacy_axes=rig_uses_legacy_axes(rig)
+    identity=rig_bake_identity(rig, (controls,bones,rests,raw_axes))
     def resolve():
         if reference_model is not None:return reference_model
         if reference_resolver is not None:return reference_resolver()
@@ -115,6 +127,7 @@ def import_action(context,rig,path, *, start=1.,activate=True,reference_model=No
                     for key in fc.keyframe_points:key.interpolation='LINEAR'
                     fc.extrapolation='CONSTANT';fc.update()
         action.use_fake_user=True
+        action['snowdrop_bake_identity']=identity
         action['source_path']=str(path);action['source_sha256']=hashlib.sha256(raw).hexdigest()
         action['source_axis_convention']=axis_convention(raw_axes,legacy_axes)
         action['source_scale_inheritance']=rig.get('source_scale_inheritance','FULL')
