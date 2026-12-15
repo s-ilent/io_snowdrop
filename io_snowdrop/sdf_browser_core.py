@@ -304,6 +304,18 @@ class Catalog:
                     check_cancel(cancel);add(path,'folder/name candidate')
         for key in extra_models:
             check_cancel(cancel);add(key,'model group choice')
+        if assembly and related and extra_models:
+            # The model's native stem can identify graphs whose folder label
+            # differs (e.g. multipart entities or underscore variants).
+            from .character_assembly import model_identities
+            identities=model_identities(extra_models)
+            if identities:
+                terms=['instr(folded,?)>0']*len(identities)
+                sql="SELECT path FROM files WHERE ext IN ('.mcompoundnode','.mgraphobject') AND ("+' OR '.join(terms)+") ORDER BY path LIMIT ?"
+                matches=self.db.execute(sql,(*identities,MAX_PLAN+1)).fetchall()
+                if len(matches)>MAX_PLAN:diagnostics.append('Model identity graph candidates truncated')
+                for (path,) in matches[:MAX_PLAN]:
+                    check_cancel(cancel);add(path,'model identity candidate')
         while queue:
             check_cancel(cancel);e,depth=queue.popleft()
             if e.path in seen:continue
@@ -334,6 +346,7 @@ class Catalog:
                 add(target['model'],'explicit mesh target in '+e.path,depth+1)
             for ref in refs:
                 check_cancel(cancel)
+                if not animations and suffix(ref) in ANIM_EXTS:continue
                 edges.append(ref)
                 add(ref,'reference candidate in '+e.path,depth+1)
                 if suffix(ref)=='.mshader':

@@ -90,4 +90,4 @@ Select related body and accessory MMBs together with Merge compatible skeletons 
 
 ### Source assembly review (0.50.21)
 
-Model groups and localized costume definitions now expose explicit source-graph assembly choices in Review. Choose a graph or costume gear collection and click Select referenced models. Check visibility alternatives manually; incomplete assemblies cannot be selected as a whole. All raw MMB choices remain available. See [assembly review](research/assembly_review_v05021.md).
+Model groups and localized costume definitions now expose explicit source-graph assembly choices in Review. Choose a graph or costume gear collection and click Select referenced models. The selected dependency closure and material graphs are scoped to that choice; named skeleton-controlled props remain unchecked. Check unresolved visibility alternatives manually; incomplete core assemblies cannot be selected as a whole. All raw MMB choices remain available. See [assembly review](research/assembly_review_v05021.md).

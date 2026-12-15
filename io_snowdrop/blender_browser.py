@@ -400,8 +400,8 @@ class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
         s.assemblies.clear()
         for choice in _plan.get('assembly_candidates',[]):
             item=s.assemblies.add();item.label=choice['label'];item.path=str(choice['id'])
-            item.available=not choice['missing_models']
-            item.status=f"{len(choice['models'])} models"+(' · review visibility' if choice['review_required'] else '')+(' · incomplete' if not item.available else '')
+            item.available=bool(choice['core_models']) and not choice['missing_models']
+            item.status=f"{len(choice['core_models'])} models"+(f" + {len(choice['optional_models'])} optional" if choice['optional_models'] else '')+(' · review' if choice['review_required'] else '')+(' · incomplete' if not item.available else '')
         s.applied_assembly=_plan.get('default_assembly',-1)
         s.assembly_index=max(0,s.applied_assembly)
         return open_dialog(context,'browser_review')
@@ -430,7 +430,7 @@ class SNOWDROP_OT_apply_assembly(bpy.types.Operator):
             self.report({'ERROR'},str(exc));return {'CANCELLED'}
         for item in s.planned:item.checked=item.path in checked
         s.applied_assembly=choice['id']
-        self.report({'INFO'},'Selected '+str(len(choice['models']))+' referenced models; review visibility and alternatives')
+        self.report({'INFO'},'Selected '+str(len(choice['core_models']))+' referenced models; review visibility and alternatives')
         return {'FINISHED'}
 
 
@@ -479,9 +479,10 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
             layout.template_list('SNOWDROP_UL_assemblies','assemblies',s,'assemblies',s,'assembly_index',rows=min(4,len(choices)))
             if 0<=s.assembly_index<len(choices):
                 choice=choices[s.assembly_index]
-                row=layout.row();row.enabled=not choice['missing_models'];row.operator('snowdrop.apply_assembly').generation=_generation
+                row=layout.row();row.enabled=bool(choice['core_models']) and not choice['missing_models'];row.operator('snowdrop.apply_assembly').generation=_generation
                 if s.applied_assembly==choice['id']:layout.label(text='Applied; individual checkboxes may override model membership.')
                 layout.label(text=f"{len(choice['dependencies'])} referenced resources · {len(choice['missing_dependencies'])} unavailable dependencies")
+                if choice['optional_models']:layout.label(text='Runtime-controlled props left unchecked; enable individually if wanted.',icon='INFO')
                 if choice['review_required']:layout.label(text='May contain mutually exclusive models; review checked models before importing.',icon='INFO')
                 if choice['missing_models']:layout.label(text='Incomplete assembly: required models unavailable.',icon='ERROR')
         layout.template_list('SNOWDROP_UL_plan','plan',s,'planned',s,'plan_index',rows=13)
@@ -578,7 +579,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                     pack_textures=self.pack_textures,use_legacy_preview=True,
                     reconstruct_topology=self.reconstruct_topology,auto_materials=self.auto_materials,material_graphs=graphs,eye_parallax_scale=self.eye_parallax_scale,hierarchy_animation=bpy.path.abspath(self.hierarchy_animation) if self.hierarchy_animation else '',raw_correctives=self.raw_correctives)
                 selected_graphs=[p for p in chosen if suffix(p) in ('.mcompoundnode','.mgraphobject')]
-                col['snowdrop_assembly_review']=json.dumps({'schema':'snowdrop.assembly_review/1','models':models,'graphs':selected_graphs,'material_graphs':graph_keys,'applied_choice':s.applied_assembly,'matching_choices':[{'label':c['label'],'graphs':c['graphs'],'visibility':c['visibility']} for c in _plan.get('assembly_candidates',[]) if set(c['models'])==set(models) and set(c['graphs']).issubset(selected_graphs)]},allow_nan=False)
+                col['snowdrop_assembly_review']=json.dumps({'schema':'snowdrop.assembly_review/1','models':models,'graphs':selected_graphs,'material_graphs':graph_keys,'applied_choice':s.applied_assembly,'matching_choices':[{'label':c['label'],'graphs':c['graphs'],'visibility':c['visibility']} for c in _plan.get('assembly_candidates',[]) if set(c['core_models']).issubset(models) and set(models).issubset(c['models']) and set(c['graphs']).issubset(selected_graphs)]},allow_nan=False)
                 for obj in context.selected_objects:obj.select_set(False)
                 if rig is not None:
                     rig.select_set(True);context.view_layer.objects.active=rig

@@ -163,3 +163,118 @@ class DependencyScopeTests(unittest.TestCase):
         result=ReviewTests().session(p).review(row)
         self.assertFalse(set(result['default_checked'])&{BODY,HAIR})
         self.assertEqual(result['default_assembly'],-1)
+
+class SourceContextTests(unittest.TestCase):
+    def test_model_identities_find_component_and_folder_aliases(self):
+        from io_snowdrop.character_assembly import model_identities
+        self.assertEqual(model_identities([
+            'art/chr_seabreather_01/rig/chr_seabreather_body_01_rig_realtime.mmb',
+            'art/chr_grand_minimus_06/rig/chr_her_grandminimus_06_costumeshop_rig.mmb']),
+            ['grandminimus_06','seabreather_body_01'])
+
+    def test_main_visuals_preferred_over_other_context(self):
+        clothes=BODY.replace('.mmb','_clothes.mmb')
+        visuals='graphs/chr_test_visuals.mcompoundnode'
+        p=plan({visuals:targets(BODY,HAIR),W:targets(BODY,HAIR,clothes)})
+        group=[BODY,HAIR,clothes]
+        cs=candidates_for(p,group=group,root=ROOT)
+        choice=default_choice(cs,group,group=group)
+        self.assertEqual(choice['graphs'],[visuals])
+        self.assertEqual(choice['core_models'],[BODY,HAIR])
+
+    def test_optional_prop_proven_by_named_source_operator(self):
+        ts=inspect_targets(g({1:mesh(BODY),2:mesh(HAIR),3:mesh(HAT),
+                              4:t(type='internal:Compound',name='character_prop_visibility_by_skeleton')},
+                             [(4,16283,3,0)]))
+        p=plan({V:ts},missing=[HAT])
+        cs=candidates_for(p,group=[BODY,HAIR,HAT])
+        choice=default_choice(cs,[BODY,HAIR],group=[BODY,HAIR,HAT])
+        self.assertEqual(choice['optional_models'],[HAT])
+        self.assertEqual(choice['missing_models'],[])
+        self.assertNotIn(HAT,checked_for_choice(p,choice))
+
+    def test_prop_with_additional_unconditional_target_not_excluded(self):
+        ts=inspect_targets(g({1:mesh(BODY),2:mesh(HAT),3:mesh(HAT),
+                              4:t(type='internal:Compound',name='character_prop_visibility_by_skeleton')},
+                             [(4,16283,2,0)]))
+        p=plan({V:ts})
+        choice=candidates_for(p,group=[BODY,HAT])[0]
+        self.assertEqual(choice['optional_models'],[])
+        self.assertTrue(choice['review_required'])
+
+def encode_graph_fixture(root):
+    """Minimal postorder BV2 writer for synthetic tables and records only."""
+    from io_snowdrop.bv2 import Table,Record,Special
+    from test_dependencies import word
+    strings=[];records=[]
+    def atom(value):
+        if isinstance(value,str):
+            if value not in strings:strings.append(value)
+            return strings.index(value)*8+2
+        if isinstance(value,int):return value*4
+        if isinstance(value,Special):return value.index*4+3
+        if isinstance(value,Record):
+            records.append((value.tag,list(value.words)))
+            return (len(records)+2)*4+3
+        if isinstance(value,Table):
+            words=[len(value.array),len(value.pairs)]
+            words.extend(atom(v) for v in value.array)
+            words.extend(atom(k) for k,v in value.pairs)
+            words.extend(atom(v) for k,v in value.pairs)
+            records.append((0,words))
+            return (len(records)+2)*4+3
+        raise TypeError(type(value))
+    root_word=atom(root)
+    words=[w for _,record in records for w in record]
+    return (b'\xffBV2\x10'+b''.join(word(v) for v in
+             (len(strings),len(records),sum(bool(tag&4) for tag,_ in records),len(words),root_word))
+            +b''.join(word(len(s.encode())*2) for s in strings)
+            +b''.join(s.encode()+b'\0' for s in strings)
+            +b''.join(word(w) for w in words)+bytes(tag for tag,_ in records))
+
+
+class ArchiveIntegrationTests(unittest.TestCase):
+    def test_real_archive_plan_and_extraction_with_component_aliases(self):
+        import sqlite3,tempfile
+        from pathlib import Path
+        from io_snowdrop.sdf_browser_core import Catalog,Decoder,pack_entry
+        from io_snowdrop.snowdrop_archive import Chunk,Entry
+        from io_snowdrop.bv2 import decode
+        from test_import import fixture
+        root='art/chr_seabreather_01'
+        a=root+'/rig/chr_seabreather_body_01_rig_realtime.mmb'
+        b=root+'/rig/chr_seabreather_head_01_rig_realtime.mmb'
+        ga='graphs/chr_seabreather_body_01_visuals.mcompoundnode'
+        gb='graphs/chr_seabreather_head_01_visuals.mcompoundnode'
+        sa='art/a.mshader';sb='art/b.mshader'
+        sources={a:fixture(),b:fixture(False),
+                 ga:encode_graph_fixture(g({1:mesh(a,ShaderFile=sa)},[])),
+                 gb:encode_graph_fixture(g({1:mesh(b,ShaderFile=sb)},[])),
+                 sa:b'shader a',sb:b'shader b'}
+        self.assertEqual(inspect_targets(decode(sources[ga]).root)[0]['model'],a)
+        with tempfile.TemporaryDirectory() as tmp:
+            root_dir=Path(tmp);offset=0
+            catalog=Catalog.__new__(Catalog);catalog.root=root_dir
+            catalog.toc=root_dir/'sdf.sdftoc';catalog.parts={};catalog.decoder=Decoder()
+            catalog.db=sqlite3.connect(':memory:')
+            catalog.db.execute('CREATE TABLE files(path TEXT PRIMARY KEY, folded TEXT, ext TEXT, payload TEXT)')
+            raw=bytearray()
+            for path,payload in sources.items():
+                e=Entry(path,1,0,0,(Chunk(len(payload),len(payload),offset,0,0,None,0,()),),())
+                catalog.db.execute('INSERT INTO files VALUES(?,?,?,?)',
+                    (path,path.casefold(),Path(path).suffix,pack_entry(e)))
+                raw.extend(payload);offset+=len(payload)
+            (root_dir/'sdf-A-0000.sdfdata').write_bytes(raw)
+            session=BrowserSession.__new__(BrowserSession);session.catalog=catalog
+            try:
+                review=session.review(dict(kind='character',root=root,path=root,paths=(a,b)))
+                self.assertEqual(review['default_assembly'],-1)
+                self.assertEqual(len(review['assembly_candidates']),2)
+                choice=next(c for c in review['assembly_candidates'] if c['graphs']==[ga])
+                checked=checked_for_choice(review,choice)
+                self.assertEqual(set(checked),{a,ga,sa})
+                manifest,_=catalog.extract(review,checked,root_dir/'out')
+                self.assertTrue(all(r['result'] in ('extracted','not selected') for r in manifest['files']))
+                for path in checked:self.assertEqual((root_dir/'out'/path).read_bytes(),sources[path])
+                self.assertFalse((root_dir/'out'/b).exists())
+            finally:catalog.close()

@@ -181,10 +181,10 @@ class BrowserSession:
         preferred = list(dict.fromkeys(canonical.get(p,p) for p in preferred))
         from .character_assembly import candidates_for,default_choice,checked_for_choice
         group=[canonical.get(p,p) for p in row.get('paths',())]
-        choices=candidates_for(plan,group=group,gears=gears if kind=='costume' else ()) if kind in ('character','costume') and not variant else []
+        choices=candidates_for(plan,group=group,gears=gears if kind=='costume' else (),root=row.get('root','')) if kind in ('character','costume') and not variant else []
         candidate=default_choice(choices,preferred,costume=kind=='costume',group=group)
         if candidate is not None:
-            preferred=candidate['models']
+            preferred=candidate['core_models']
         elif choices:
             preferred=[]
             plan['diagnostics'].append('Multiple or unresolved source assembly choices; review model membership and visibility.')
@@ -203,6 +203,10 @@ class BrowserSession:
                    (suffix(r['path']) not in MODEL_EXTS or r['path'] in selected or r['path'] in explicit)]
         if candidate is not None:
             checked=checked_for_choice(plan,candidate)
+        elif choices:
+            # Do not precheck every alternative's files when the user still
+            # needs to choose an assembly. All rows remain manually selectable.
+            checked=[p for p in checked if p in explicit]
         plan['assembly_candidates']=choices
         plan['default_assembly']=candidate['id'] if candidate is not None else -1
         plan['preferred_models'] = preferred
