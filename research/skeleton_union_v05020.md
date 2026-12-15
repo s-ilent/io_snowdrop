@@ -29,7 +29,7 @@ Skeleton original 2-sample reference ANIM passes in both modes (worst
 1.35267e-6). Seabreather five original gameplay clips (head attack,
 fastattack, fly, suffer intro/loop) pass in both modes, first/middle/last
 samples. Worst FULL 1.84780e-6, compensated 4.02320e-5. Across all four
-configurations 921094 vertex comparisons including rest. Errors are
+configurations 961368 vertex comparisons including rest. Errors are
 in source coordinate units. Two high-poly clips rejected on hierarchy.
 Eight other structurally compatible Seabreather clips fail the existing
 ACL sample-codec gate (has-scale/segment-range variants), not the union.
