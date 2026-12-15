@@ -150,26 +150,18 @@ class BrowserSession:
                 return plan
             keys = [row['path'], *gears]
             # Gear traversal is essential even if optional folder discovery is off.
-            plan = self.catalog.plan(keys, related=True, animations=animations, **kwargs)
-            models = [r['path'] for r in plan['rows'] if suffix(r['path'])=='.mmb']
-            # Graph candidates may include alternate rigs. Only preselect an
-            # unambiguous main family; shop variants require explicit choice
-            # unless exactly one model is referenced.
+            plan = self.catalog.plan(keys, related=True, animations=animations, assembly=True, **kwargs)
             preferred = []
-            if len(models)==1:
-                preferred = models
-            elif not shop:
-                roots = {character_root(p) for p in models}
-                if len(roots)==1 and None not in roots:
-                    preferred = preferred_models(next(iter(roots)), models)
         elif kind == 'character':
             if variant and variant not in row['paths']:
                 raise ValueError('The entered model path is not in the selected group')
-            keys = [variant] if variant else preferred_models(row['root'],row['paths'])
-            if not keys:
-                raise ValueError('Choose a model variant explicitly')
-            plan = self.catalog.plan(keys, related=related, animations=animations, **kwargs)
-            preferred = keys
+            preferred = [variant] if variant else preferred_models(row['root'],row['paths'])
+            # A single seed discovers the graph candidates for this group.
+            # List every indexed model, even when no conventional main exists.
+            keys = preferred[:1] or list(row['paths'][:1])
+            if not keys:raise ValueError('No model resources in the selected group')
+            plan = self.catalog.plan(keys, related=related, animations=animations,
+                assembly=related and not variant, extra_models=row['paths'], **kwargs)
         else:
             keys = [row['path']]
             if suffix(row['path']) in ANIMATION_BROWSE_EXTS:
@@ -187,6 +179,20 @@ class BrowserSession:
             for key in r.get('requested', []):
                 canonical[key]=r['path']
         preferred = list(dict.fromkeys(canonical.get(p,p) for p in preferred))
+        from .character_assembly import candidates_for,default_choice,checked_for_choice
+        group=[canonical.get(p,p) for p in row.get('paths',())]
+        choices=candidates_for(plan,group=group,gears=gears if kind=='costume' else ()) if kind in ('character','costume') and not variant else []
+        candidate=default_choice(choices,preferred,costume=kind=='costume',group=group)
+        if candidate is not None:
+            preferred=candidate['models']
+        elif choices:
+            if kind=='costume' or not preferred:
+                preferred=[]
+            plan['diagnostics'].append('Multiple or unresolved source assembly choices; review model membership and visibility.')
+        elif kind=='costume':
+            plan['diagnostics'].append('No complete decoded gear assembly; select models manually.')
+        elif kind=='character' and not variant:
+            plan['diagnostics'].append('No source assembly verified; conventional model suggestion only.' if preferred else 'No default model; select a model manually.')
         ready = {r['path'] for r in plan['rows'] if r['status']=='ready'}
         selected = set(preferred)
         # Do not silently preselect an incomplete multi-model family.
@@ -196,6 +202,10 @@ class BrowserSession:
         explicit = {canonical.get(p,p) for p in keys if suffix(p) not in MODEL_EXTS}
         checked = [r['path'] for r in plan['rows'] if r['status']=='ready' and
                    (suffix(r['path']) not in MODEL_EXTS or r['path'] in selected or r['path'] in explicit)]
+        if candidate is not None:
+            checked=checked_for_choice(plan,candidate)
+        plan['assembly_candidates']=choices
+        plan['default_assembly']=candidate['id'] if candidate is not None else -1
         plan['preferred_models'] = preferred
         plan['default_action'] = 'import' if (kind in ('costume','character') and any(suffix(r['path'])=='.mmb' for r in plan['rows'])) or (kind=='resource' and suffix(row['path'])=='.mmb') else 'extract'
         plan['default_checked'] = checked

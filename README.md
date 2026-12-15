@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.50.20
+# Snowdrop Blender Tools — v0.50.21
 
 Experimental source-driven Blender importer and standalone SDF resource browser, developed against Rayman Legends Retold (also called Rayman Legend Untold in earlier research). No game assets are distributed.
 
@@ -6,7 +6,7 @@ Experimental source-driven Blender importer and standalone SDF resource browser,
 
 Requires Blender 4.5 or newer. Download the repository, zip the **io_snowdrop/** directory (including its profiles subdirectory) at the archive root, then install that ZIP using Blender's Install from Disk and enable Snowdrop Blender Tools. Restart Blender after updating.
 
-The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.20.
+The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.21.
 
 ## Import a character
 
@@ -87,3 +87,7 @@ Source-pose imports automatically retry with precision-safe rigid rest frames if
 ### Skeleton union (0.50.20)
 
 Select related body and accessory MMBs together with Merge compatible skeletons enabled and Source pose or Automatic rig mode. Missing compatible bone branches are included in the shared rig. Automatic assembly discovery is a separate milestone. See [skeleton union](research/skeleton_union_v05020.md).
+
+### Source assembly review (0.50.21)
+
+Model groups and localized costume definitions now expose explicit source-graph assembly choices in Review. Choose a graph or costume gear collection and click Select referenced models. Check visibility alternatives manually; incomplete assemblies cannot be selected as a whole. All raw MMB choices remain available. See [assembly review](research/assembly_review_v05021.md).

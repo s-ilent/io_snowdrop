@@ -212,6 +212,8 @@ class SNOWDROP_PG_browser_state(bpy.types.PropertyGroup):
     animations: BoolProperty(name='Include animations', default=False)
     cache: StringProperty(name='Cache directory', subtype='DIR_PATH')
     planned: CollectionProperty(type=SNOWDROP_PG_browser_item)
+    assemblies: CollectionProperty(type=SNOWDROP_PG_browser_item)
+    assembly_index: IntProperty(default=0,min=0)
     plan_index: IntProperty(default=0, min=0)
 
 
@@ -363,9 +365,8 @@ class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
                 right.prop(s,'shop')
             if row_data['kind']=='character':
                 right.prop(s,'variant')
-                for path in row_data['paths'][:12]:
-                    right.label(text=PurePosixPath(path).name)
-                if len(row_data['paths'])>12:right.label(text='Use Folders view for all variants')
+                right.label(text=f"{len(row_data['paths'])} model resources")
+                right.label(text='Choose source assembly or individual models in Review.')
             if row_data['kind']=='folder':
                 right.label(text='Open to browse this folder.')
         layout.prop(s,'cache')
@@ -395,7 +396,38 @@ class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
             item.available=r['status']=='ready';item.status=r['status']
             item.checked=item.path in defaults
         s.plan_index=0
+        s.assemblies.clear()
+        for choice in _plan.get('assembly_candidates',[]):
+            item=s.assemblies.add();item.label=choice['label'];item.path=str(choice['id'])
+            item.available=not choice['missing_models']
+            item.status=f"{len(choice['models'])} models"+(' · review visibility' if choice['review_required'] else '')+(' · incomplete' if not item.available else '')
+        s.assembly_index=max(0,_plan.get('default_assembly',-1))
         return open_dialog(context,'browser_review')
+
+
+class SNOWDROP_UL_assemblies(bpy.types.UIList):
+    def draw_item(self,context,layout,data,item,icon,active_data,active_propname,index=0,flt_flag=0):
+        row=layout.row(align=True)
+        row.label(text=item.label,icon='OUTLINER_OB_ARMATURE')
+        row.label(text=item.status)
+
+
+class SNOWDROP_OT_apply_assembly(bpy.types.Operator):
+    bl_idname='snowdrop.apply_assembly'
+    bl_label='Select referenced models'
+    bl_description='Replace checked model and graph choices with this source assembly. Review visibility alternatives before import'
+    def execute(self,context):
+        s=state(context)
+        if _plan is None or not 0<=s.assembly_index<len(_plan.get('assembly_candidates',[])):
+            self.report({'ERROR'},'Choose a current source assembly');return {'CANCELLED'}
+        from .character_assembly import checked_for_choice
+        choice=_plan['assembly_candidates'][s.assembly_index]
+        try:checked=set(checked_for_choice(_plan,choice))
+        except ValueError as exc:
+            self.report({'ERROR'},str(exc));return {'CANCELLED'}
+        for item in s.planned:item.checked=item.path in checked
+        self.report({'INFO'},'Selected '+str(len(choice['models']))+' referenced models; review visibility and alternatives')
+        return {'FINISHED'}
 
 
 class SNOWDROP_OT_browser_review(bpy.types.Operator):
@@ -437,6 +469,15 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
         if _plan is None or getattr(self,'_generation',None)!=_generation or getattr(self,'_session',None) is not _session:
             layout.label(text='Review expired; reopen the browser.');return
         layout.prop(self,'action',expand=True)
+        choices=_plan.get('assembly_candidates',[])
+        if choices and self.action=='import':
+            layout.label(text='Source assembly choices (visibility not evaluated)')
+            layout.template_list('SNOWDROP_UL_assemblies','assemblies',s,'assemblies',s,'assembly_index',rows=min(4,len(choices)))
+            if 0<=s.assembly_index<len(choices):
+                choice=choices[s.assembly_index]
+                row=layout.row();row.enabled=not choice['missing_models'];row.operator('snowdrop.apply_assembly')
+                if choice['review_required']:layout.label(text='May contain mutually exclusive models; review checked models before importing.',icon='INFO')
+                if choice['missing_models']:layout.label(text='Incomplete assembly: required models unavailable.',icon='ERROR')
         layout.template_list('SNOWDROP_UL_plan','plan',s,'planned',s,'plan_index',rows=13)
         if 0<=s.plan_index<len(s.planned):
             active=s.planned[s.plan_index].path
@@ -529,6 +570,8 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                     native_graph=bpy.path.abspath(self.native_graph) if self.native_graph else '',
                     pack_textures=self.pack_textures,use_legacy_preview=True,
                     reconstruct_topology=self.reconstruct_topology,auto_materials=self.auto_materials,material_graphs=graphs,eye_parallax_scale=self.eye_parallax_scale,hierarchy_animation=bpy.path.abspath(self.hierarchy_animation) if self.hierarchy_animation else '',raw_correctives=self.raw_correctives)
+                selected_graphs=[p for p in chosen if suffix(p) in ('.mcompoundnode','.mgraphobject')]
+                col['snowdrop_assembly_review']=json.dumps({'schema':'snowdrop.assembly_review/1','models':models,'graphs':selected_graphs,'matching_choices':[{'label':c['label'],'graphs':c['graphs'],'visibility':c['visibility']} for c in _plan.get('assembly_candidates',[]) if set(c['models'])==set(models) and set(c['graphs']).issubset(selected_graphs)]},allow_nan=False)
                 for obj in context.selected_objects:obj.select_set(False)
                 if rig is not None:
                     rig.select_set(True);context.view_layer.objects.active=rig
@@ -542,7 +585,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
             self.report({'ERROR'},str(exc));return {'CANCELLED'}
 
 
-CLASSES=(SNOWDROP_PG_browser_item,SNOWDROP_PG_browser_state,SNOWDROP_UL_browser,SNOWDROP_UL_plan,
+CLASSES=(SNOWDROP_PG_browser_item,SNOWDROP_PG_browser_state,SNOWDROP_UL_browser,SNOWDROP_UL_plan,SNOWDROP_UL_assemblies,SNOWDROP_OT_apply_assembly,
          SNOWDROP_OT_browser_copy_path,SNOWDROP_OT_browser_page,SNOWDROP_OT_browser_up,SNOWDROP_OT_browser_open,
          SNOWDROP_OT_browser_dialog,SNOWDROP_OT_browser_review)
 

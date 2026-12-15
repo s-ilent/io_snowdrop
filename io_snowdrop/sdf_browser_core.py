@@ -276,9 +276,10 @@ class Catalog:
         return textures.png(raw) if mode=='png' else raw
 
     def plan(self, selected, *, related=True, animations=False, mode='top', bc1=True,
+             assembly=False, extra_models=(),
              progress=lambda *a:None, cancel=lambda:False):
         self.parts.clear()
-        rows={};queue=deque();seen=set();diagnostics=[];used=0
+        rows={};queue=deque();seen=set();diagnostics=[];used=0;assembly_graphs={}
         def add(key,reason,depth=0):
             if not animations and suffix(key) in ANIM_EXTS and reason!='selected':return
             e,match=self.resolve(key);path=e.path if e else key
@@ -301,6 +302,8 @@ class Catalog:
                 if truncated:diagnostics.append('Related-name candidates truncated for '+key)
                 for path in paths:
                     check_cancel(cancel);add(path,'folder/name candidate')
+        for key in extra_models:
+            check_cancel(cancel);add(key,'model group choice')
         while queue:
             check_cancel(cancel);e,depth=queue.popleft()
             if e.path in seen:continue
@@ -315,16 +318,26 @@ class Catalog:
                     doc=juice_capture(raw)
                     if doc['status']!='decoded':raise ExtractError(doc.get('diagnostic','unsupported Juice'))
                     refs=[r['path'] for r in doc['references']]
-                else:refs=[r['path'] for r in candidates(decode(raw))]
+                else:
+                    doc=decode(raw);refs=[r['path'] for r in candidates(doc)]
+                    if assembly and suffix(e.path) in ('.mcompoundnode','.mgraphobject'):
+                        from .character_assembly import inspect_targets
+                        try:assembly_graphs[e.path]=inspect_targets(doc.root)
+                        except ValueError as exc:diagnostics.append('Assembly graph '+e.path+': '+str(exc))
             except (ValueError,OSError) as exc:
                 diagnostics.append(e.path+': '+str(exc));continue
+            # Explicit mesh targets are stronger than dictionary candidates.
+            # Ensure they remain in the plan even if dictionary extraction changes.
+            for target in assembly_graphs.get(e.path,()):
+                add(target['model'],'explicit mesh target in '+e.path,depth+1)
             for ref in refs:
                 check_cancel(cancel)
                 add(ref,'reference candidate in '+e.path,depth+1)
                 if suffix(ref)=='.mshader':
                     add(str(PurePosixPath(ref).with_suffix('.mshadergraph')),'shadergraph sidecar of '+ref,depth+1)
         return {'selected':list(selected),'rows':list(rows.values()),'diagnostics':diagnostics,
-                'texture_mode':mode,'allow_bc1':bc1,'include_related':related,'include_animations':animations}
+                'texture_mode':mode,'allow_bc1':bc1,'include_related':related,'include_animations':animations,
+                'assembly_graphs':assembly_graphs}
 
     def extract(self, plan, chosen, output, *, database=False, progress=lambda *a:None, cancel=lambda:False):
         if not database:
