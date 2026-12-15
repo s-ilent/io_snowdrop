@@ -8,7 +8,7 @@ import sqlite3
 import uuid
 
 from .snowdrop_archive import Chunk, Entry, read_table, entries, archive_name
-from .snowdrop_extract import ExtractError, Zstd, get_part, extract_entry, safe_output
+from .snowdrop_extract import ExtractError, Zstd, get_part, extract_entry, safe_output, probe_chunk
 from . import snowdrop_dds as textures
 from .stf_mips import extract_full
 from .bv2 import decode
@@ -241,7 +241,7 @@ class Catalog:
     def inspect(self,e,mode='top',bc1=True):
         row={'path':e.path,'status':'ready','parts':[],'missing_parts':[],
              'all_parts':sorted({c.part for c in e.chunks}),
-             'raw_bytes':sum(c.raw_size for c in e.chunks),'chunks':[]}
+             'raw_bytes':sum(c.raw_size for c in e.chunks),'chunks':[], 'mismatched_parts':[]}
         try:chunks,p=self.requirements(e,mode,bc1)
         except (ValueError,OSError) as exc:
             chunks=None;p=None
@@ -253,9 +253,17 @@ class Catalog:
             required=None if required_ids is None else id(c) in required_ids
             available=path is not None and c.offset+c.stored_size<=size
             diagnostic=error if path is None else (None if available else f'{path.name}: chunk outside file')
+            preflight='not checked'
+            if required and available and c.codec==19:
+                try:
+                    probe_chunk(path,c)
+                    preflight='sampled'
+                except (ValueError,OSError) as exc:
+                    preflight='failed';diagnostic=str(exc)
+                    row['mismatched_parts'].append(c.part);issues.append(diagnostic)
             row['chunks'].append({'index':i,'part':c.part,'archive':archive_name(c.part),
                 'offset':c.offset,'stored_bytes':c.stored_size,'raw_bytes':c.raw_size,
-                'codec':c.codec,'required':required,'available':available,'diagnostic':diagnostic})
+                'codec':c.codec,'required':required,'available':available,'diagnostic':diagnostic,'preflight':preflight})
             if required:
                 row['parts'].append(c.part)
                 if not available:
@@ -263,10 +271,11 @@ class Catalog:
                 if c.codec not in (None,19):issues.append(f'unsupported codec {c.codec}')
         row['parts']=sorted(set(row['parts']))
         row['missing_parts']=sorted(set(row['missing_parts']))
+        row['mismatched_parts']=sorted(set(row['mismatched_parts']))
         if p:
             row.update(width=p.width,height=p.height,dxgi=p.dxgi,provisional_format=p.provisional)
         if issues:
-            row.update(status='missing parts' if row['missing_parts'] else 'unsupported',diagnostic='; '.join(sorted(set(issues))))
+            row.update(status='archive mismatch' if row['mismatched_parts'] else 'missing parts' if row['missing_parts'] else 'unsupported',diagnostic='; '.join(sorted(set(issues))))
         return row
 
     def read(self,e,mode='top',bc1=True):

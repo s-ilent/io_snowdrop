@@ -37,6 +37,36 @@ def decode_chunk(c, data, zstd):
     if pos!=len(data) or remaining: raise ExtractError('page lengths do not cover chunk')
     return b''.join(out)
 
+def probe_chunk(path, c):
+    """Cheap codec-19 frame-boundary check, not full payload validation.
+
+    Sample the first two and last compressed pages using the indexed page
+    sizes. Raw pages (stored size equals raw size) have no frame header.
+    Never scan for replacement offsets or accept a different archive layout.
+    """
+    if c.codec != 19:
+        return
+    if c.pages:
+        pos=0;remaining=c.raw_size;compressed=[]
+        for i,page in enumerate(c.pages):
+            n=min(remaining,65536);stored=page or n
+            if n<=0 or stored<0 or pos+stored>c.stored_size:
+                raise ExtractError('invalid indexed page range')
+            if stored!=n:compressed.append((i,pos,stored))
+            pos+=stored;remaining-=n
+        if pos!=c.stored_size or remaining:
+            raise ExtractError('indexed page lengths do not cover chunk')
+    else:
+        compressed=[(0,0,c.stored_size)]
+    if not compressed:return
+    samples=list(dict.fromkeys(compressed[:2]+compressed[-1:]))
+    with path.open('rb') as f:
+        for index,offset,stored in samples:
+            f.seek(c.offset+offset)
+            if stored<4 or f.read(4)!=bytes.fromhex('28b52ffd'):
+                raise ExtractError(f'{path.name}: expected Zstandard frame at offset {c.offset+offset} (page {index}); archive/index mismatch or damaged payload')
+
+
 def get_part(root, part):
     name=archive_name(part); matches=[p for p in (root/name,root/name.replace('-','_')) if p.is_file()]
     if len(matches)!=1: raise ExtractError(f'missing or ambiguous archive {name}')
