@@ -123,8 +123,13 @@ def selection_changed(s, context):
         if row.get('diagnostic') or detail.get('diagnostic'):
             lines.append(row.get('diagnostic') or detail['diagnostic'])
         if row['kind']=='resource' and suffix(row['path'])=='.anim' and detail.get('status')=='ready':
-            try:lines.extend(animation_details(row['path'],context))
-            except Exception as exc:lines.append('Clip preview: '+str(exc))
+            if row.get('reason'):
+                from .animation_catalog import STATUS_LABELS
+                lines.append(STATUS_LABELS[row['status']]+': '+row['reason'])
+                if 'frames' in row:lines.append(f"{row['frames']} samples · {row['rate']:g} Hz · {row['duration']:.3f} s")
+            else:
+                try:lines.extend(animation_details(row['path'],context))
+                except Exception as exc:lines.append('Clip preview: '+str(exc))
         s.details = '\n'.join(x for x in lines if x)
     except Exception as exc:
         s.details = str(exc)
@@ -139,13 +144,31 @@ def refresh(s, context):
     old_variant, old_shop = s.variant, s.shop
     try:
         extension=s.animation_format if s.view=='animations' else s.extension.strip().lower()
-        _rows, more = _session.browse(s.view, s.query, extension, s.folder, s.page)
+        analyzed=None
+        s.scan_status=''
+        if s.view=='animations' and extension=='.anim' and not animation_target_error(active_rig(context)):
+            try:
+                from .blender_action import rig_controls
+                _,bones,_,_=rig_controls(active_rig(context))
+                analyzed=_session.analyzed_animations(s.query,bones,s.compatibility,s.page)
+            except (ValueError,RuntimeError):
+                pass
+        if analyzed is None:
+            _rows, more = _session.browse(s.view, s.query, extension, s.folder, s.page)
+        else:
+            _rows,more,result=analyzed
+            from .animation_catalog import READY
+            s.scan_status=f"{sum(r['status'] in READY for r in result['rows'])}/{len(result['rows'])} compatible candidates"+(' · scan limited' if result['truncated'] else '')
+            if result['reference_diagnostic']:s.scan_status+=' · reference unavailable'
         s.items.clear()
         for row in _rows:
             item = s.items.add()
             item.label = row['name']
             item.path = row['path']
             item.kind = row['kind']
+            if row.get('status') and row.get('reason'):
+                from .animation_catalog import STATUS_LABELS
+                item.status=STATUS_LABELS[row['status']]
         s.index = next((i for i,r in enumerate(_rows) if old and r['path']==old['path']), 0 if _rows else -1)
         s.status = f'Page {s.page+1} · {len(_rows)} entries'+(' · more available' if more else '')
         s.has_next = more
@@ -198,6 +221,8 @@ class SNOWDROP_PG_browser_state(bpy.types.PropertyGroup):
         ('.manimsys','Animation systems','Inspect original animation-system graph'),
         ('.manimsubsys','Animation subsystems','Inspect original subsystem graph'),
         ('.serveranim','Server animations','Inspect original server animation source')],update=filter_changed)
+    compatibility: EnumProperty(name='Compatibility',items=[('all','All analyzed','All matching clips'),('ready','Compatible','Direct and reference-compatible candidates'),('issues','Needs attention','Unavailable, unsupported or incompatible clips')],default='all',update=filter_changed)
+    scan_status: StringProperty()
     extension: StringProperty(name='Extension', description='Exact suffix, e.g. .mmb; blank for all', update=filter_changed)
     folder: StringProperty(name='Folder', update=filter_changed)
     page: IntProperty(default=0, min=0, update=refresh)
@@ -223,7 +248,7 @@ class SNOWDROP_UL_browser(bpy.types.UIList):
         row = layout.row(align=True)
         row.label(text=item.label, icon='FILE_FOLDER' if item.kind=='folder' else 'FILE')
         if item.kind=='resource':
-            row.label(text=item.path)
+            row.label(text=item.status or item.path)
 
 
 class SNOWDROP_UL_plan(bpy.types.UIList):
@@ -313,6 +338,31 @@ class SNOWDROP_OT_browser_open(bpy.types.Operator, ImportHelper):
         return open_dialog(context,'browser_dialog')
 
 
+class SNOWDROP_OT_scan_animations(bpy.types.Operator):
+    bl_idname='snowdrop.scan_animations'
+    bl_label='Analyze matching clips'
+    bl_description='Check matching animation headers, codecs and target binding; bounded scan, not a full Action bake'
+    def execute(self,context):
+        s=state(context);rig=active_rig(context)
+        if _session is None or s.view!='animations' or s.animation_format!='.anim':
+            self.report({'ERROR'},'Open the animation clip browser');return {'CANCELLED'}
+        error=animation_target_error(rig)
+        if error:self.report({'ERROR'},error);return {'CANCELLED'}
+        from .blender_action import rig_controls
+        wm=context.window_manager
+        wm.progress_begin(0,1)
+        try:
+            _,bones,_,_=rig_controls(rig)
+            result=_session.scan_animations(s.query,bones,character_hint(rig),
+                progress=lambda i,n:wm.progress_update(i/max(1,n)))
+            s.page=0
+            refresh(s,context)
+        except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
+        finally:wm.progress_end()
+        self.report({'INFO'},f"Analyzed {len(result['rows'])} clips")
+        return {'FINISHED'}
+
+
 class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
     bl_idname='snowdrop.browser_dialog'
     bl_label='Snowdrop Asset Browser'
@@ -344,6 +394,10 @@ class SNOWDROP_OT_browser_dialog(bpy.types.Operator):
             layout.label(text='Animation target: '+(rig.name if rig is not None else 'None selected'))
             error=animation_target_error(rig)
             if error:layout.label(text=error,icon='INFO')
+            if s.animation_format=='.anim' and not error:
+                row=layout.row();row.operator('snowdrop.scan_animations')
+                if s.scan_status:row.prop(s,'compatibility')
+                layout.label(text=s.scan_status or 'Analyze matching clips to filter by rig and codec compatibility.')
         if s.view=='folders':
             row=layout.row(align=True);row.operator('snowdrop.browser_up',text='',icon='TRIA_UP');row.prop(s,'folder')
         columns=layout.split(factor=0.62)
@@ -456,6 +510,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
     target_name: StringProperty(name='Target armature')
     start: FloatProperty(name='Start frame',default=1.)
     activate: BoolProperty(name='Activate Action',default=True)
+    fit_range: BoolProperty(name='Fit scene range to Action',description='Set playback range and move playhead to imported start when activating',default=False)
     reference_path: StringProperty(name='Reference override (native MMB path)',description='Only used if direct binding fails; blank resolves the base model automatically')
 
     def invoke(self, context, event):
@@ -497,6 +552,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
             layout.label(text='Import uses the active .anim row, not all checked files.')
             layout.prop_search(self,'target_name',context.scene,'objects')
             layout.prop(self,'start');layout.prop(self,'activate')
+            if self.activate:layout.prop(self,'fit_range')
             layout.label(text='Direct or reference-checked costume binding is automatic.')
             layout.prop(self,'reference_path')
             target=context.view_layer.objects.get(self.target_name)
@@ -563,7 +619,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
                 self.report({'INFO'},'Source record: '+txt.name)
             elif self.action=='animation':
                 path=safe_output(root,successes[chosen[0]]['output'])
-                action=import_action(context,target,path,start=self.start,activate=self.activate,reference_resolver=resolve_reference)
+                action=import_action(context,target,path,start=self.start,activate=self.activate,reference_resolver=resolve_reference,fit_range=self.fit_range)
                 action['source_resource_path']=chosen[0]
                 self.report({'INFO'},f'Imported {action.name}: {action["source_samples"]} samples; {action["source_missing_controls"]} controls at defaults')
             elif self.action=='import':
@@ -595,7 +651,7 @@ class SNOWDROP_OT_browser_review(bpy.types.Operator):
 
 CLASSES=(SNOWDROP_PG_browser_item,SNOWDROP_PG_browser_state,SNOWDROP_UL_browser,SNOWDROP_UL_plan,SNOWDROP_UL_assemblies,SNOWDROP_OT_apply_assembly,
          SNOWDROP_OT_browser_copy_path,SNOWDROP_OT_browser_page,SNOWDROP_OT_browser_up,SNOWDROP_OT_browser_open,
-         SNOWDROP_OT_browser_dialog,SNOWDROP_OT_browser_review)
+         SNOWDROP_OT_scan_animations,SNOWDROP_OT_browser_dialog,SNOWDROP_OT_browser_review)
 
 
 def register():

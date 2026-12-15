@@ -15,6 +15,7 @@ class BrowserSession:
     def __init__(self, toc, root=None, **kwargs):
         self.catalog = Catalog(toc, root, **kwargs)
         self._costumes = None
+        self._animation_scan = None
         try:
             self.fingerprint = hashlib.sha256(self.catalog.toc.read_bytes()).hexdigest()
         except OSError:
@@ -47,6 +48,29 @@ class BrowserSession:
             extension = extension or '.anim'
         entries, more = c.search(text, extension, PAGE_SIZE, offset=offset)
         return [self.resource_row(e.path) for e in entries], more
+
+    def scan_animations(self,query,bones,family='',*,progress=lambda *a:None):
+        """Explicit rescan; never scan the whole archive during search edits."""
+        from .animation_catalog import scan,target_key
+        from .mmb24 import headers
+        reference=None;diagnostic=''
+        path=self.suggest_animation_reference(family)
+        if path:
+            try:reference=headers(self.animation_reference(path)[1])[0]
+            except (ValueError,OSError) as exc:diagnostic=str(exc)
+        result=scan(self.catalog,query,bones,reference,progress=progress)
+        result['reference_path']=path
+        result['reference_diagnostic']=diagnostic
+        self._animation_scan=(query,target_key(bones),result)
+        return result
+
+    def analyzed_animations(self,query,bones,mode='all',page=0):
+        from .animation_catalog import target_key,filtered
+        cached=self._animation_scan
+        if cached is None or cached[:2]!=(query,target_key(bones)):
+            return None
+        result=cached[2];rows=filtered(result,mode);offset=max(0,page)*PAGE_SIZE
+        return rows[offset:offset+PAGE_SIZE],offset+PAGE_SIZE<len(rows),result
 
     @staticmethod
     def resource_row(path):

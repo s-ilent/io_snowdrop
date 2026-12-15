@@ -75,7 +75,8 @@ def eye_parallax(tree,uv,image,combined_scale):
     handedness. Use camera-facing vectors; reversing the complete view vector
     cancels in the component ratios. Suppress grazing/backface displacement.
     """
-    require(math.isfinite(combined_scale) and combined_scale>0,'invalid eye parallax scale')
+    if isinstance(combined_scale,(int,float)):
+        require(math.isfinite(combined_scale) and combined_scale>0,'invalid eye parallax scale')
     n=Nodes(tree,'Eye parallax preview (12 steps; explicit environment scale)')
     m,v=n.m,n.v
     geometry=n.node('ShaderNodeNewGeometry');normal=geometry.outputs['Normal'];view=geometry.outputs['Incoming']
@@ -93,9 +94,50 @@ def eye_parallax(tree,uv,image,combined_scale):
     z=v('DOT_PRODUCT',view,normal)
     # No grazing singularity. The native engine's adaptive steps, noise,
     # distance fade, depth and shadow outputs are not simulated.
-    scale=n.node('ShaderNodeValue','Combined parallax UV scale (preview)');scale.outputs[0].default_value=combined_scale
+    if isinstance(combined_scale,(int,float)):
+        scale=n.node('ShaderNodeValue','Combined parallax UV scale (preview)');scale.outputs[0].default_value=combined_scale
+        scale=scale.outputs[0]
+    else:scale=combined_scale
     denom=m('MAXIMUM',z,.05)
-    factor=m('DIVIDE',m('MULTIPLY',scale.outputs[0],m('GREATER_THAN',z,.05)),denom)
+    factor=m('DIVIDE',m('MULTIPLY',scale,m('GREATER_THAN',z,.05)),denom)
     ray=n.xyz(m('MULTIPLY',v('DOT_PRODUCT',view,ts),m('MULTIPLY',factor,-1.)),
               m('MULTIPLY',v('DOT_PRODUCT',view,bs),factor),0.)
     return march(n,uv,ray,image)
+
+def eye_parallax_group(tree,uv,image,combined_scale):
+    """Expose the optional long ray march behind a readable editable group.
+
+    The same node builder runs inside the group; no new approximation.
+    The UV and scale remain editable at its outer interface. The source
+    height image remains an ordinary image datablock in the internal nodes.
+    """
+    import bpy
+    require(math.isfinite(combined_scale) and combined_scale>0,'invalid eye preview scale')
+    group=bpy.data.node_groups.new('Snowdrop Eye Parallax | '+image.name,'ShaderNodeTree')
+    group['snowdrop_generated_parallax']=True
+    outer=None
+    try:
+        group.interface.new_socket(name='UV',in_out='INPUT',socket_type='NodeSocketVector')
+        scale=group.interface.new_socket(name='Preview scale',in_out='INPUT',socket_type='NodeSocketFloat')
+        scale.default_value=combined_scale;scale.min_value=0.;scale.max_value=100.
+        group.interface.new_socket(name='Displaced UV',in_out='OUTPUT',socket_type='NodeSocketVector')
+        group.interface.new_socket(name='Height',in_out='OUTPUT',socket_type='NodeSocketFloat')
+        inputs=group.nodes.new('NodeGroupInput');outputs=group.nodes.new('NodeGroupOutput')
+        hit,height=eye_parallax(group,inputs.outputs['UV'],image,inputs.outputs['Preview scale'])
+        group.links.new(hit,outputs.inputs['Displaced UV']);group.links.new(height,outputs.inputs['Height'])
+        frame=next(n for n in group.nodes if n.type=='FRAME')
+        frame.location=(0,0)
+        for i,n in enumerate(n for n in group.nodes if n.parent==frame):
+            n.location=(290*(i%8),-440*(i//8))
+            n.width=210
+        inputs.location=(-350,0);outputs.location=(2500,0)
+        outer=tree.nodes.new('ShaderNodeGroup');outer.node_tree=group
+        outer.label='Eye parallax | 12-step source preview';outer.width=260
+        if isinstance(uv,(tuple,list)):outer.inputs['UV'].default_value=uv
+        else:tree.links.new(uv,outer.inputs['UV'])
+        outer.inputs['Preview scale'].default_value=combined_scale
+        return outer.outputs['Displaced UV'],outer.outputs['Height']
+    except Exception:
+        if outer is not None:tree.nodes.remove(outer)
+        bpy.data.node_groups.remove(group)
+        raise

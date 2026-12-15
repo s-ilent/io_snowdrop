@@ -21,6 +21,7 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
     shader=next(n for n in mat.node_tree.nodes if n.type=='BSDF_PRINCIPLED')
     shader.inputs['Roughness'].default_value=.5
     tree=mat.node_tree
+    from .blender_material_layout import snapshot,mark,layout_material,ROLE_STAGES
     if 'base_tint' in roles:
         tint=roles['base_tint']
         require(isinstance(tint,list) and len(tint)==4 and all(isinstance(v,(float,int)) and 0<=v<=1 for v in tint),'invalid base_tint')
@@ -36,10 +37,12 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
         transform=roles.get('hair_uv_transform')
         if transform is None:warnings.append(f'{mesh.name}: dynamic/unresolved native hair UV transform; preview uses UV0')
         elif transform!=((1.,1.),(0.,0.)):
+            before=snapshot(tree)
             tiling,offset=transform
             mul=tree.nodes.new('ShaderNodeVectorMath');mul.operation='MULTIPLY';mul.inputs[1].default_value=(*tiling,1.)
             add=tree.nodes.new('ShaderNodeVectorMath');add.operation='ADD';add.inputs[1].default_value=(*offset,0.)
             tree.links.new(hair_uv,mul.inputs[0]);tree.links.new(mul.outputs['Vector'],add.inputs[0]);hair_uv=add.outputs['Vector']
+            mark(tree,before,'uv')
     for role,filename in roles.items():
         if role not in ('base_color','normal','roughness','metallic','hair_alpha',*raw_roles,*native_roles) and not role.startswith('source_texture_'): continue
         path=lookup.resolve(filename)
@@ -64,20 +67,23 @@ def material_for(mesh, lookup, roles, created, images, warnings, image_cache, pa
         else:tree.links.new(uv.outputs['UV'],tex.inputs['Vector'])
         if role==packed_role and 'normal' not in roles:
             from .blender_native_material import native_nodes
-            native_nodes(mat,shader,tex,role,roles,correct_tangents=correct_tangents);continue
+            before=snapshot(tree);native_nodes(mat,shader,tex,role,roles,correct_tangents=correct_tangents,grouped=True)
+            mark(tree,before,ROLE_STAGES[role]);continue
         if native and (role in ('native_hair','packed_material') or role=='hair_direction' and native.get('hair_surface')):
             from .blender_native_material import native_nodes
-            native_nodes(mat,shader,tex,role,roles,correct_tangents=correct_tangents);continue
+            before=snapshot(tree);native_nodes(mat,shader,tex,role,roles,correct_tangents=correct_tangents,grouped=True)
+            mark(tree,before,ROLE_STAGES[role]);continue
         if role in (*raw_roles,'native_normal') or role.startswith('source_texture_'): continue
         if role=='hair_alpha':
             tree.links.new(tex.outputs['Alpha'],shader.inputs['Alpha']);mat.surface_render_method='DITHERED'
             mat['snowdrop_hair_preview']='Provisional alpha mask and tint; original hair shader not reconstructed'
         elif role=='normal':
-            norm=tree.nodes.new('ShaderNodeNormalMap');norm.uv_map='UV0';tree.links.new(tex.outputs['Color'],norm.inputs['Color']);tree.links.new(norm.outputs['Normal'],shader.inputs['Normal'])
+            norm=tree.nodes.new('ShaderNodeNormalMap');norm['snowdrop_layout_stage']='normal';norm.uv_map='UV0';tree.links.new(tex.outputs['Color'],norm.inputs['Color']);tree.links.new(norm.outputs['Normal'],shader.inputs['Normal'])
         else:tree.links.new(tex.outputs['Color'],shader.inputs[{'base_color':'Base Color','roughness':'Roughness','metallic':'Metallic'}[role]])
     if native:
         from .blender_surface_preview import apply_surface_preview
         apply_surface_preview(mat,shader,roles,warnings,unit_scale=bpy.context.scene.unit_settings.scale_length,eye_parallax_scale=eye_parallax_scale,correct_tangents=correct_tangents)
+    layout_material(tree)
     return mat
 
 
@@ -210,6 +216,7 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
     basis=axis.to_4x4(); mats=[basis@Matrix(x)@basis.inverted() for x in frames]
     scene=context.scene; col=bpy.data.collections.new(decoded[0][0].stem);scene.collection.children.link(col)
     objects=[]; mesh_data=[]; arms=[]; materials=[]; images=[]; texts=[]; warnings=list(source_diagnostics);material_summary=[]
+    existing_groups={g.as_pointer() for g in bpy.data.node_groups}
     active=context.view_layer.objects.active; selected=list(context.selected_objects)
     try:
         arm=bpy.data.armatures.new(col.name+'_Rig');arms.append(arm);rig=bpy.data.objects.new(arm.name,arm);objects.append(rig);col.objects.link(rig);rig.show_in_front=True;arm.display_type='STICK'
@@ -401,6 +408,9 @@ def import_models(context, paths, lod=0, morphs=True, textures='', raw_axes=Fals
         for m in mesh_data:bpy.data.meshes.remove(m)
         for a in arms:bpy.data.armatures.remove(a)
         for m in materials:bpy.data.materials.remove(m)
+        for g in list(bpy.data.node_groups):
+            if g.as_pointer() not in existing_groups and (g.get('snowdrop_generated_parallax') or g.get('snowdrop_generated_material_group')) and not g.users:
+                bpy.data.node_groups.remove(g)
         for i in images:
             if not i.users:bpy.data.images.remove(i)
         for txt in texts:bpy.data.texts.remove(txt)

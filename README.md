@@ -1,4 +1,4 @@
-# Snowdrop Blender Tools — v0.50.21
+# Snowdrop Blender Tools — v0.50.22
 
 Experimental source-driven Blender importer and standalone SDF resource browser, developed against Rayman Legends Retold (also called Rayman Legend Untold in earlier research). No game assets are distributed.
 
@@ -6,7 +6,7 @@ Experimental source-driven Blender importer and standalone SDF resource browser,
 
 Requires Blender 4.5 or newer. Download the repository, zip the **io_snowdrop/** directory (including its profiles subdirectory) at the archive root, then install that ZIP using Blender's Install from Disk and enable Snowdrop Blender Tools. Restart Blender after updating.
 
-The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.21.
+The extractor and Blender addon are separate applications. Updating the repository or extractor does **not** update the installed Blender addon. Update both from the same repository revision. The current addon version is 0.50.22.
 
 ## Import a character
 
@@ -91,3 +91,7 @@ Select related body and accessory MMBs together with Merge compatible skeletons 
 ### Source assembly review (0.50.21)
 
 Model groups and localized costume definitions now expose explicit source-graph assembly choices in Review. Choose a graph or costume gear collection and click Select referenced models. The selected dependency closure and material graphs are scoped to that choice; named skeleton-controlled props remain unchecked. Check unresolved visibility alternatives manually; incomplete core assemblies cannot be selected as a whole. All raw MMB choices remain available. See [assembly review](research/assembly_review_v05021.md).
+
+### Readable materials and animation discovery (0.50.22)
+
+Newly imported materials are automatically laid out in labeled frames. Packed AG normal/strand decoding and optional eye parallax are editable shader groups. Enter groups with Tab in the Shader Editor; image textures and the Principled shader remain at the material level. Reimport older materials to use the new layout. In the SDF animation browser, select a Source pose armature, search for clips and choose Analyze matching clips. The Compatible and Needs attention filters distinguish direct, reference-projected, alternate-hierarchy, unsupported and missing candidates. Analyzed results are tied to the exact query and source rig. Analysis is bounded and does not bake every sample. Optional Fit scene range to Action adjusts the timeline when activating an imported Action. See [validation](research/material_layout_animation_catalog_v05022.md).

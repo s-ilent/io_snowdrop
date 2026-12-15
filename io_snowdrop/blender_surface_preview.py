@@ -13,6 +13,8 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1., eye_paral
     if any('scalar_candidate' in p for p in record['inputs']):
         mat['snowdrop_scalar_interpretation']='Storage-aware integral literals and corpus-supported compact-float candidate; original words retained'
     notes=[]
+    from .blender_material_layout import snapshot,mark
+    before=snapshot(tree)
     def warn(message):warnings.append(f'{mat.name}: {message}')
     def connect(v,s):
         if isinstance(v,(float,int)):s.default_value=v
@@ -58,6 +60,7 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1., eye_paral
             notes.append('material Alpha only; no diffuse-alpha inference')
     elif 'Alpha' in {r.get('name') for r in record['inputs']}:
         warn('native opacity route not reconstructed')
+    mark(tree,before,'opacity');before=snapshot(tree)
     if routes.get('transmission_opacity'):warn('sun-dependent thin-surface transmission not reconstructed; preserved source route')
     sss=routes.get('sss')
     if sss:
@@ -84,6 +87,7 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1., eye_paral
                 notes.append('SSS thickness/metal gate and authored mm distance; Principled radius/color approximation')
     elif (value('SSS_PathDistance') or 0)>0 and not record.get('eye_surface'):
         warn('native SSS route not reconstructed')
+    mark(tree,before,'sss')
     from .blender_surface_extensions import apply_hair_detail, apply_sheen, apply_hair_histogram
     emission=routes.get('emission')
     if emission:
@@ -91,7 +95,9 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1., eye_paral
             notes.append('EmiCalc recorded but disconnected at object result; no inferred emission')
         else:warn('connected emissive route retained; emission conversion not implemented')
     if routes.get('sheen'):
+        before=snapshot(tree)
         result=apply_sheen(mat,shader,images,record,warn)
+        mark(tree,before,'sheen')
         if result:notes.append(result)
     if record.get('hair_surface'):
         rough=value('Roughness');spec=value('Specular')
@@ -103,14 +109,19 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1., eye_paral
         if images.get('hair_direction') is not None and shader.inputs['Tangent'].is_linked:
             shader.inputs['Anisotropic'].default_value=.5
             notes.append('hair strand tangent and dry roughness; preview anisotropy 0.5 (not a source BRDF parameter)')
+        before=snapshot(tree)
         histogram_note=apply_hair_histogram(mat,shader,images,record,warn)
+        mark(tree,before,'hair_histogram')
         if histogram_note:notes.append(histogram_note)
         if routes.get('hair_detail'):
+            before=snapshot(tree)
             result=apply_hair_detail(mat,shader,images,record,routes['hair_detail'],warn)
+            mark(tree,before,'hair_detail')
             if result:notes.append(result)
         notes.append('Marschner lighting remains approximate')
     eye=record.get('eye_surface')
     if eye:
+        before=snapshot(tree)
         height=images.get('native_height')
         normal=shader.inputs['Normal']
         src=normal.links[0].from_node if normal.is_linked else None
@@ -119,19 +130,21 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1., eye_paral
         if parallax is not None:mat['snowdrop_eye_source_parallax']=parallax
         displaced_height=None;coat_color=None
         if eye_parallax_scale>0 and parallax is not None and parallax>0 and correct_tangents and height is not None and src is not None and src.type=='NORMAL_MAP' and images.get('native_normal') is not None and images.get('packed_material') is not None:
-            from .blender_eye_parallax import eye_parallax
+            from .blender_eye_parallax import eye_parallax_group
             from .blender_native_material import native_nodes
             from collections import Counter
             modes=Counter((r['texture'],r['coordinates']) for r in eye['samplers'])
             if modes[('Normal','parallax')]==modes[('Normal','UV0')]==modes[('Material','parallax')]==1 and height.inputs['Vector'].is_linked:
                 uv=height.inputs['Vector'].links[0].from_socket
                 combined=eye_parallax_scale*parallax
-                displaced_uv,displaced_height=eye_parallax(tree,uv,height.image,combined)
+                pom_before=snapshot(tree)
+                displaced_uv,displaced_height=eye_parallax_group(tree,uv,height.image,combined)
+                mark(tree,pom_before,'parallax')
                 # Clearcoat samples the undisplaced normal; iris and material
                 # use the displaced coordinates. Base color remains on UV0.
                 coat_tex=nodes.new('ShaderNodeTexImage');coat_tex.label='eye_coat_normal';coat_tex.image=images['native_normal'].image
                 links.new(uv,coat_tex.inputs['Vector'])
-                native_nodes(mat,shader,coat_tex,'native_normal',roles,correct_tangents=True)
+                native_nodes(mat,shader,coat_tex,'native_normal',roles,correct_tangents=True,grouped=True)
                 coat_node=shader.inputs['Normal'].links[0].from_node
                 coat_color=coat_node.inputs['Color'].links[0].from_socket
                 # The temporary coat Normal Map is not needed; its color
@@ -153,4 +166,5 @@ def apply_surface_preview(mat,shader,roles,warnings, *, unit_scale=1., eye_paral
             notes.append('eye iris/coat normal strengths; unit coat weight approximation')
         else:warn('eye mask or normal parameters unavailable')
         if displaced_height is None:warn('eye parallax disabled or unavailable; UV0 preview (set explicit preview scale to enable)')
+        mark(tree,before,'eye')
     if notes:mat['snowdrop_surface_preview']='; '.join(notes)

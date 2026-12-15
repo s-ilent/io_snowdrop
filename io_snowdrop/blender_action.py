@@ -71,7 +71,7 @@ def automatic_reference(rig,path):
     return automatic_animation_reference(rig)
 
 
-def import_action(context,rig,path, *, start=1.,activate=True,reference_model=None,reference_resolver=None):
+def import_action(context,rig,path, *, start=1.,activate=True,reference_model=None,reference_resolver=None,fit_range=False):
     path=Path(path);raw=path.read_bytes();clip=parse(raw)
     controls,bones,rests,raw_axes=rig_controls(rig)
     legacy_axes=rig_uses_legacy_axes(rig)
@@ -85,6 +85,8 @@ def import_action(context,rig,path, *, start=1.,activate=True,reference_model=No
     plan=ActionPlan(clip,bones,rests,raw_axes,legacy_axes=legacy_axes,reference_bones=reference_bones)
     fps=context.scene.render.fps/context.scene.render.fps_base
     times,data=plan.bake(fps,start)
+    if fit_range and activate:
+        require(0<=math.floor(times[0])<=math.ceil(times[-1])<=1048574,'Action range outside supported scene frame limits')
     ad=rig.animation_data
     if activate and ad is not None:
         require(not ad.use_tweak_mode and not any(not track.mute for track in ad.nla_tracks),
@@ -95,6 +97,7 @@ def import_action(context,rig,path, *, start=1.,activate=True,reference_model=No
     action=bpy.data.actions.new(path.stem)
     old_action=ad.action if ad else None;old_slot=ad.action_slot if ad else None
     source_text=None
+    scene=context.scene;old_range=(scene.frame_start,scene.frame_end,scene.frame_current,scene.frame_subframe,scene.frame_preview_start,scene.frame_preview_end)
     try:
         slot=action.slots.new(id_type='OBJECT',name=rig.name)
         layer=action.layers.new('Snowdrop samples')
@@ -135,11 +138,20 @@ def import_action(context,rig,path, *, start=1.,activate=True,reference_model=No
         if activate:
             ad=rig.animation_data_create();ad.action=action;ad.action_slot=slot
             context.view_layer.update()
+            if fit_range:
+                scene.frame_start=math.floor(times[0]);scene.frame_end=math.ceil(times[-1])
+                if scene.use_preview_range:
+                    scene.frame_preview_start=math.floor(times[0]);scene.frame_preview_end=math.ceil(times[-1])
+                scene.frame_set(math.floor(times[0]),subframe=times[0]-math.floor(times[0]))
         return action
     except Exception:
         if activate and rig.animation_data and rig.animation_data.action==action:
             rig.animation_data.action=old_action
             if old_action is not None and old_slot is not None:rig.animation_data.action_slot=old_slot
+        if fit_range and activate:
+            scene.frame_start,scene.frame_end=old_range[:2]
+            scene.frame_preview_start,scene.frame_preview_end=old_range[4:]
+            scene.frame_set(old_range[2],subframe=old_range[3])
         bpy.data.actions.remove(action,do_unlink=True)
         if source_text is not None:bpy.data.texts.remove(source_text)
         raise
@@ -150,11 +162,13 @@ class IMPORT_SCENE_OT_snowdrop_action(bpy.types.Operator,ImportHelper):
     filename_ext='.anim';filter_glob:StringProperty(default='*.anim',options={'HIDDEN'})
     start:FloatProperty(name='Start frame',default=1.)
     activate:BoolProperty(name='Activate Action',default=True)
+    fit_range:BoolProperty(name='Fit scene range to Action',description='Set playback range and move playhead to imported start when activating',default=False)
     reference_model:StringProperty(name='Reference MMB override (optional)',description='Only used when direct binding fails; leave blank for automatic lookup',subtype='FILE_PATH')
 
     def draw(self,context):
         self.layout.prop(self,'start')
         self.layout.prop(self,'activate')
+        if self.activate:self.layout.prop(self,'fit_range')
         self.layout.label(text='Direct or reference-checked costume binding is automatic.')
         self.layout.prop(self,'reference_model')
     @classmethod
@@ -173,7 +187,7 @@ class IMPORT_SCENE_OT_snowdrop_action(bpy.types.Operator,ImportHelper):
                     path=Path(bpy.path.abspath(self.reference_model))
                     return str(path),path.read_bytes()
                 return automatic_reference(rig,self.filepath)
-            action=import_action(context,rig,self.filepath,start=self.start,activate=self.activate,reference_resolver=resolve)
+            action=import_action(context,rig,self.filepath,start=self.start,activate=self.activate,reference_resolver=resolve,fit_range=self.fit_range)
         except Exception as exc:self.report({'ERROR'},str(exc));return {'CANCELLED'}
         self.report({'INFO'},f'Imported {action.name}: {action["source_samples"]} samples; {action["source_missing_controls"]} controls at defaults')
         return {'FINISHED'}

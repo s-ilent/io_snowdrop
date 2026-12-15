@@ -7,11 +7,11 @@ import tempfile
 import math
 from mathutils import Vector
 import numpy as np
-from io_snowdrop.blender_eye_parallax import Nodes,march,eye_parallax
+from io_snowdrop.blender_eye_parallax import Nodes,march,eye_parallax,eye_parallax_group
 from io_snowdrop.eye_surface import parallax_sample
 
 with tempfile.TemporaryDirectory() as tmp:
-    for height,ray in ((.5,(.2,-.1,0.)),(1.,(.2,-.1,0.)),(.63,(-.16,.21,0.)),(.25,(0.,0.,0.)),('gradient',(.2,-.1,0.)),('gradient',(-.3,.2,0.)),('frame',(.2,-.1,0.))):
+    for height,ray in ((.5,(.2,-.1,0.)),(1.,(.2,-.1,0.)),(.63,(-.16,.21,0.)),(.25,(0.,0.,0.)),('gradient',(.2,-.1,0.)),('gradient',(-.3,.2,0.)),('frame',(.2,-.1,0.)),('group',(.2,-.1,0.))):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         scene=bpy.context.scene;scene.render.engine='CYCLES';scene.cycles.samples=4;scene.cycles.use_denoising=False;scene.render.dither_intensity=0
         scene.render.resolution_x=scene.render.resolution_y=8;scene.render.resolution_percentage=100
@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as tmp:
         uv=(.25,.5,0.)
         image=bpy.data.images.new('Height',width=4,height=4,float_buffer=True)
         image.colorspace_settings.name='Non-Color'
-        values=np.full((4,4),.5 if height=='frame' else 0. if height=='gradient' else height,dtype=float)
+        values=np.full((4,4),.5 if height in ('frame','group') else 0. if height=='gradient' else height,dtype=float)
         if height=='gradient':
             values=np.array([[.12,.18,.32,.66],[.23,.36,.49,.72],[.4,.55,.68,.81],[.44,.6,.78,.9]])
         rgba=np.ones((4,4,4));rgba[:,:,:3]=values[:,:,None];image.pixels[:]=rgba.ravel();image.update()
@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as tmp:
             i,j=math.floor(x),math.floor(y);a,b=x-i,y-j
             return ((1-b)*((1-a)*values[j%4,i%4]+a*values[j%4,(i+1)%4])
                     +b*((1-a)*values[(j+1)%4,i%4]+a*values[(j+1)%4,(i+1)%4]))
-        if height=='frame':
+        if height in ('frame','group'):
             # Source frame with identity correction on an XY plane.
             mesh=plane.data
             mesh.uv_layers.active.name='UV0'
@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as tmp:
             for row in attr.data:row.vector=(1.,0.,1.)
             attr=mesh.attributes.new('snowdrop_bitangent_sign','FLOAT','CORNER')
             for row in attr.data:row.value=1.
-            hit,h=eye_parallax(tree,uv,image,.1)
+            hit,h=(eye_parallax_group if height=='group' else eye_parallax)(tree,uv,image,.1)
             ray=(-.025,-.02,0.) # camera at (.5,-.4,2), plane +Z
         else:hit,h=march(n,uv,ray,image)
         split=n.node('ShaderNodeSeparateXYZ');n.connect(hit,split.inputs[0])
@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as tmp:
         tree.links.new(emit.outputs[0],next(a for a in tree.nodes if a.type=='OUTPUT_MATERIAL').inputs['Surface'])
         bpy.ops.object.camera_add(location=(0,0,2));cam=bpy.context.object
         cam.data.type='ORTHO';cam.data.ortho_scale=1.;scene.camera=cam
-        if height=='frame':
+        if height in ('frame','group'):
             cam.location=(.5,-.4,2);cam.rotation_euler=(-cam.location).to_track_quat('-Z','Y').to_euler()
         scene.render.image_settings.file_format='OPEN_EXR';scene.render.image_settings.color_depth='32'
         scene.render.filepath=str(Path(tmp)/'test.exr')
