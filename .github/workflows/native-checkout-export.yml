@@ -1,4 +1,4 @@
-name: Validate integrated skeleton union
+name: Validate source assembly candidate
 on:
   push:
     branches: [tools/native-checkout-export]
@@ -11,16 +11,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: eb14716dcfac8802c6840e301494096da113e759
+          ref: 4b5bd78086ecffc9c53a1755c44b2b3d9b07912f
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m pip install numpy pillow zstandard
+      - run: python -m compileall -q io_snowdrop tests
       - run: python -m unittest discover -s tests -p 'test_*.py' -v
-      - run: python build_browser_addon.py --output io_snowdrop-0.50.20.zip
+      - run: python build_browser_addon.py --output io_snowdrop-0.50.21.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: io_snowdrop-0.50.20-candidate
-          path: io_snowdrop-0.50.20.zip
+          name: io_snowdrop-0.50.21-candidate
+          path: io_snowdrop-0.50.21.zip
           retention-days: 7
