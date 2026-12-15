@@ -9,6 +9,7 @@ from .bv2 import Table
 from .dependencies import resource_path
 from .graph_bindings import graph_nodes, connections
 from .mmb24 import require
+from .section_visibility import visibility_fields, incoming_evidence
 
 GRAPH_EXTS={'.mcompoundnode','.mgraphobject'}
 MAX_TARGETS=8192
@@ -57,11 +58,10 @@ def inspect_targets(root):
                     require(len(result)<MAX_TARGETS,'assembly target limit')
                     result.append({'model':model,'mesh':mesh if isinstance(mesh,str) else '',
                         'graph':list(path),'node':key,'type':kind,
-                        'incoming':[{'node':a,'pin':p,'target_pin':q,
-                                     'type':nodes[a].get('type') if a in nodes else None}
+                        'incoming':[incoming_evidence(nodes.get(a),a,p,q)
                                     for a,p,q in incoming.get(key,())],
-                        'visibility_fields':[str(k) for k,_ in node.pairs
-                                             if isinstance(k,str) and ('visib' in k.casefold() or 'enable' in k.casefold())],
+                        'visibility_fields':[r['field'] for r in visibility_fields(node)],
+                        'visibility_values':visibility_fields(node),
                         # Observed in the original Teensie visuals/variant
                         # graphs. Do not evaluate the runtime skeleton signal.
                         'conditional_prop':any(q==0 and a in nodes and

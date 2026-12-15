@@ -61,6 +61,19 @@ try:
     rigs=[o for o in col.objects if o.type=='ARMATURE']
     assert len(rigs)==1 and rigs[0]['source_control_count']==expected,(label,[(r.name,r.get('source_control_count')) for r in rigs])
     assert set(info['models'])==set(choice['core_models']) and info['material_graphs']==choice['graphs']
+    evidence_summary=json.loads(col['snowdrop_section_evidence_summary'])
+    assert evidence_summary['graphs']==choice['graphs']
+    meshes=[o for o in col.objects if o.type=='MESH']
+    records=[json.loads(o['snowdrop_section_evidence']) for o in meshes]
+    assert evidence_summary['sections']==len(meshes)
+    assert any(r['targets'] for r in records),(label,evidence_summary)
+    for o,r in zip(meshes,records):
+        assert r['mesh']==o['source_mesh']
+        assert set(r['sources'])==set(json.loads(o['source_paths']))
+        assert r['runtime_visibility']=='not evaluated'
+        assert all(t['source_graph'] in choice['graphs'] for t in r['targets'])
+        assert all(t['mesh']==r['mesh'] for t in r['targets'])
+    print('SECTION EVIDENCE',label,evidence_summary,flush=True)
     summary=json.loads(col['source_material_summary'])
     warnings=json.loads(col['source_material_warnings'])
     print('ASSEMBLY PASS',json.dumps({'label':label,'controls':expected,'models':model_count,
