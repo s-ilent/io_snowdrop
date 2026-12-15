@@ -58,7 +58,7 @@ class SectionEvidenceTests(unittest.TestCase):
         rows=inspect_targets(g({1:target(MODEL,''),2:target(MODEL,'different')},[]))
         idx=build_section_index(plan({GRAPH:rows}),[GRAPH,SHOP],{MODEL:A})
         record=section_record(idx,[A],'head')
-        self.assertEqual(record['status'],'unreferenced_in_selected_graphs')
+        self.assertEqual(record['status'],'unknown_graph_evidence')
         self.assertEqual(record['targets'],[])
         summary=summarize_sections(idx,[record])
         self.assertEqual(summary['unmatched_target_count'],2)

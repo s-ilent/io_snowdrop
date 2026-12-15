@@ -10,6 +10,7 @@ from .dependencies import resource_path
 from .graph_bindings import graph_nodes, connections
 from .mmb24 import require
 from .section_visibility import visibility_fields, incoming_evidence
+from .visibility_trace import trace_visibility
 
 GRAPH_EXTS={'.mcompoundnode','.mgraphobject'}
 MAX_TARGETS=8192
@@ -56,18 +57,17 @@ def inspect_targets(root):
                 model=node.get('ModelFile');mesh=node.get('MeshName')
                 if isinstance(model,str) and resource_path(model) and PurePosixPath(model).suffix.lower()=='.mmb':
                     require(len(result)<MAX_TARGETS,'assembly target limit')
+                    fields=visibility_fields(node)
+                    trace=trace_visibility(nodes,incoming,key)
                     result.append({'model':model,'mesh':mesh if isinstance(mesh,str) else '',
                         'graph':list(path),'node':key,'type':kind,
                         'incoming':[incoming_evidence(nodes.get(a),a,p,q)
                                     for a,p,q in incoming.get(key,())],
-                        'visibility_fields':[r['field'] for r in visibility_fields(node)],
-                        'visibility_values':visibility_fields(node),
-                        # Observed in the original Teensie visuals/variant
-                        # graphs. Do not evaluate the runtime skeleton signal.
-                        'conditional_prop':any(q==0 and a in nodes and
-                            nodes[a].get('type')=='internal:Compound' and
-                            nodes[a].get('name')=='character_prop_visibility_by_skeleton'
-                            for a,p,q in incoming.get(key,()))})
+                        'visibility_fields':[r['field'] for r in fields],
+                        'visibility_values':fields,'visibility_trace':trace,
+                        # The named compound and exact observed output pin,
+                        # not an evaluated runtime skeleton signal.
+                        'conditional_prop':trace['kind']=='skeleton_prop'})
             sub=node.get('graph')
             if isinstance(sub,Table) and sub.get('nodesById') is not None:
                 visit(sub,(*path,key))

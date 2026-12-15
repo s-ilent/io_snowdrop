@@ -43,9 +43,11 @@ def incoming_evidence(node,node_id,source_pin,target_pin):
 
 
 def visibility_candidate(target):
-    # Pin 0 is a candidate, not a universal proven visibility pin.
-    return bool(target.get('visibility_fields') or target.get('conditional_prop')
-                or any(e['target_pin']==0 for e in target.get('incoming',())))
+    if target.get('visibility_fields') or target.get('conditional_prop'):return True
+    trace=target.get('visibility_trace')
+    if trace is not None:
+        return trace['kind'] not in ('literal_bool','unconnected')
+    return any(e['target_pin']==0 for e in target.get('incoming',()))
 
 
 def build_section_index(plan, graph_paths, model_paths):
@@ -80,8 +82,15 @@ def section_record(index, sources, mesh):
     """Preserve each deduplicated source alias and every matching node."""
     paths=list(dict.fromkeys(str(Path(p)) for p in sources))
     targets=[t for p in paths for t in index['by_section'].get((p,mesh),())]
-    if not targets:status='unreferenced_in_selected_graphs'
-    elif any(visibility_candidate(t) for t in targets):status='candidate_visibility'
+    tokens={t['visibility_trace']['token'] for t in targets
+            if t.get('visibility_trace',{}).get('kind')=='literal_bool'}
+    if not targets:
+        status=('unknown_graph_evidence' if not index['graphs'] or index['missing_graphs']
+                else 'unreferenced_in_selected_graphs')
+    elif any(visibility_candidate(t) for t in targets) or len(tokens)>1:
+        status='candidate_visibility'
+    elif len(tokens)==1 and all(t.get('visibility_trace',{}).get('kind')=='literal_bool' for t in targets):
+        status='literal_visibility'
     else:status='referenced_no_recognized_visibility'
     return {'schema':'snowdrop.section-evidence/1','mesh':mesh,'sources':paths,
             'status':status,'targets':targets,'runtime_visibility':'not evaluated'}

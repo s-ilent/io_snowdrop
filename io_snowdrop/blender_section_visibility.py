@@ -60,6 +60,8 @@ class SNOWDROP_PT_section_visibility(bpy.types.Panel):
             row.label(text=str(obj.get('source_mesh',obj.name)))
             row.label(text={'candidate_visibility':'Review',
                             'referenced_no_recognized_visibility':'Referenced',
+                            'literal_visibility':'Literal (raw)',
+                            'unknown_graph_evidence':'No evidence',
                             'unreferenced_in_selected_graphs':'No target'}.get(evidence.get('status'),'Unknown'))
             button=row.row(align=True);button.enabled=not obj.hide_viewport
             button.operator('snowdrop.section_view',text='',
@@ -75,8 +77,14 @@ class SNOWDROP_PT_section_visibility(bpy.types.Panel):
             for t in targets[:4]:
                 box.label(text=t['source_graph'].rsplit('/',1)[-1]+' / node '+str(t['node']))
                 for name in t.get('visibility_fields',[])[:4]:box.label(text='Field: '+name)
-                for e in [e for e in t.get('incoming',[]) if e['target_pin']==0][:4]:
-                    box.label(text='Pin 0: '+str(e.get('name') or e.get('label') or e.get('type') or 'unknown'))
+                trace=t.get('visibility_trace',{})
+                kind=trace.get('kind')
+                if kind=='declared_input':box.label(text='Input: '+trace['input_name'])
+                elif kind=='literal_bool':box.label(text='Raw bool token: '+str(trace['token']))
+                elif kind=='skeleton_prop':
+                    box.label(text='Controlling bone: '+str(trace['bone'].get('value','unresolved')))
+                    box.label(text='Allow: '+str(trace['allow'].get('input_name',trace['allow']['kind'])))
+                elif kind:box.label(text='Pin 0 route: '+kind)
             if len(targets)>4:box.label(text='Additional targets retained in object source evidence.')
 
 
